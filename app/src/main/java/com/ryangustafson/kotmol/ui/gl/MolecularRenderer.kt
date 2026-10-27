@@ -22,11 +22,14 @@ import kotlin.math.sqrt
 
 data class ScreenLabel(
     val text: String,
+    val subText: String? = null,
     val screenX: Float,
     val screenY: Float,
     val depth: Float,
     val color: Triple<Float, Float, Float>,
-    val isKeySite: Boolean
+    val isKeySite: Boolean,
+    val isCustom: Boolean = false,
+    val customColorHex: Long = 0xFF38BDF8
 )
 
 class MolecularRenderer : GLSurfaceView.Renderer {
@@ -56,6 +59,7 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         }
 
     var labelMode: LabelMode = LabelMode.NONE
+    var customAnnotations: List<com.ryangustafson.kotmol.data.model.CustomAnnotation> = emptyList()
     var onLabelsUpdated: ((List<ScreenLabel>) -> Unit)? = null
 
     private var bgNeedsUpdate = true
@@ -375,60 +379,101 @@ class MolecularRenderer : GLSurfaceView.Renderer {
     }
 
     private fun updateScreenLabels() {
-        if (labelMode == LabelMode.NONE || viewportWidth <= 0 || viewportHeight <= 0) {
+        if (viewportWidth <= 0 || viewportHeight <= 0) {
             onLabelsUpdated?.invoke(emptyList())
             return
         }
 
-        val candidates: List<Atom> = when (labelMode) {
-            LabelMode.NONE -> emptyList()
-            LabelMode.KEY_SITES -> {
-                val cysSeqs = currentMolecule.disulfideBonds.flatMap { listOf(it.cys1Seq, it.cys2Seq) }.toSet()
-                currentMolecule.atoms.filter { it.isAlphaCarbon && it.resSeq in cysSeqs }
-            }
-            LabelMode.EVERY_5 -> {
-                currentMolecule.atoms.filter { it.isAlphaCarbon && (it.resSeq % 5 == 0 || it.resSeq == 1) }
-            }
-            LabelMode.ALL_RESIDUES -> {
-                currentMolecule.atoms.filter { it.isAlphaCarbon }
-            }
-            LabelMode.LIGANDS -> {
-                currentMolecule.atoms.filter { it.isHetero && !it.isWater }
-            }
+        if (labelMode == LabelMode.NONE && customAnnotations.isEmpty()) {
+            onLabelsUpdated?.invoke(emptyList())
+            return
         }
 
         val inVec = FloatArray(4)
         val outVec = FloatArray(4)
         val labels = mutableListOf<ScreenLabel>()
 
-        for (a in candidates) {
-            inVec[0] = a.x; inVec[1] = a.y; inVec[2] = a.z; inVec[3] = 1.0f
-            Matrix.multiplyMV(outVec, 0, mvpMatrix, 0, inVec, 0)
-            val w = outVec[3]
-            if (w > 0.1f) {
-                val ndcX = outVec[0] / w
-                val ndcY = outVec[1] / w
-                val ndcZ = outVec[2] / w
-                if (ndcX in -1.15f..1.15f && ndcY in -1.15f..1.15f && ndcZ < 1.0f) {
-                    val sx = (ndcX + 1.0f) * 0.5f * viewportWidth
-                    val sy = (1.0f - ndcY) * 0.5f * viewportHeight
-                    val text = when (labelMode) {
-                        LabelMode.LIGANDS -> "${a.resName} ${a.name}"
-                        else -> "${a.resName} ${a.resSeq}"
-                    }
-                    labels.add(
-                        ScreenLabel(
-                            text = text,
-                            screenX = sx,
-                            screenY = sy,
-                            depth = ndcZ,
-                            color = calculateAtomColor(a),
-                            isKeySite = a.resName.equals("CYS", ignoreCase = true)
+        if (labelMode != LabelMode.NONE) {
+            val candidates: List<Atom> = when (labelMode) {
+                LabelMode.NONE -> emptyList()
+                LabelMode.KEY_SITES -> {
+                    val cysSeqs = currentMolecule.disulfideBonds.flatMap { listOf(it.cys1Seq, it.cys2Seq) }.toSet()
+                    currentMolecule.atoms.filter { it.isAlphaCarbon && it.resSeq in cysSeqs }
+                }
+                LabelMode.EVERY_5 -> {
+                    currentMolecule.atoms.filter { it.isAlphaCarbon && (it.resSeq % 5 == 0 || it.resSeq == 1) }
+                }
+                LabelMode.ALL_RESIDUES -> {
+                    currentMolecule.atoms.filter { it.isAlphaCarbon }
+                }
+                LabelMode.LIGANDS -> {
+                    currentMolecule.atoms.filter { it.isHetero && !it.isWater }
+                }
+            }
+
+            for (a in candidates) {
+                inVec[0] = a.x; inVec[1] = a.y; inVec[2] = a.z; inVec[3] = 1.0f
+                Matrix.multiplyMV(outVec, 0, mvpMatrix, 0, inVec, 0)
+                val w = outVec[3]
+                if (w > 0.1f) {
+                    val ndcX = outVec[0] / w
+                    val ndcY = outVec[1] / w
+                    val ndcZ = outVec[2] / w
+                    if (ndcX in -1.15f..1.15f && ndcY in -1.15f..1.15f && ndcZ < 1.0f) {
+                        val sx = (ndcX + 1.0f) * 0.5f * viewportWidth
+                        val sy = (1.0f - ndcY) * 0.5f * viewportHeight
+                        val text = when (labelMode) {
+                            LabelMode.LIGANDS -> "${a.resName} ${a.name}"
+                            else -> "${a.resName} ${a.resSeq}"
+                        }
+                        labels.add(
+                            ScreenLabel(
+                                text = text,
+                                screenX = sx,
+                                screenY = sy,
+                                depth = ndcZ,
+                                color = calculateAtomColor(a),
+                                isKeySite = a.resName.equals("CYS", ignoreCase = true)
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
+
+        // Project Custom Annotations (pinned to 3D model)
+        for (anno in customAnnotations) {
+            val target = currentMolecule.atoms.firstOrNull { it.resSeq == anno.resSeq && it.isAlphaCarbon }
+                ?: currentMolecule.atoms.firstOrNull { it.resSeq == anno.resSeq }
+            if (target != null) {
+                inVec[0] = target.x; inVec[1] = target.y; inVec[2] = target.z; inVec[3] = 1.0f
+                Matrix.multiplyMV(outVec, 0, mvpMatrix, 0, inVec, 0)
+                val w = outVec[3]
+                if (w > 0.1f) {
+                    val ndcX = outVec[0] / w
+                    val ndcY = outVec[1] / w
+                    val ndcZ = outVec[2] / w
+                    if (ndcX in -1.15f..1.15f && ndcY in -1.15f..1.15f && ndcZ < 1.0f) {
+                        val sx = (ndcX + 1.0f) * 0.5f * viewportWidth
+                        val sy = (1.0f - ndcY) * 0.5f * viewportHeight
+                        labels.add(
+                            ScreenLabel(
+                                text = anno.text,
+                                subText = "${target.resName} ${target.resSeq}",
+                                screenX = sx,
+                                screenY = sy,
+                                depth = ndcZ,
+                                color = Triple(1f, 1f, 1f),
+                                isKeySite = false,
+                                isCustom = true,
+                                customColorHex = anno.colorHex
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
         onLabelsUpdated?.invoke(labels)
     }
 

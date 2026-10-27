@@ -28,6 +28,26 @@ data class DisulfideBond(
     val distance: Float
 )
 
+data class PolarContact(
+    val atom1Name: String,
+    val res1Name: String,
+    val res1Seq: Int,
+    val atom2Name: String,
+    val res2Name: String,
+    val res2Seq: Int,
+    val distance: Float,
+    val x1: Float, val y1: Float, val z1: Float,
+    val x2: Float, val y2: Float, val z2: Float
+)
+
+data class CustomAnnotation(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val resSeq: Int,
+    val resName: String = "",
+    val text: String,
+    val colorHex: Long = 0xFF38BDF8 // Default Cyan
+)
+
 data class Bond(
     val atom1Index: Int,
     val atom2Index: Int,
@@ -76,6 +96,44 @@ data class Molecule(
                     results.add(DisulfideBond(a1.resSeq, a2.resSeq, dist))
                 }
             }
+        }
+        results
+    }
+
+    val polarContacts: List<PolarContact> by lazy {
+        val polarElements = setOf(Element.NITROGEN, Element.OXYGEN, Element.SULFUR)
+        val polarAtoms = atoms.filter {
+            !it.isWater && (it.element in polarElements || it.element.symbol in listOf("N", "O", "S"))
+        }
+        val results = mutableListOf<PolarContact>()
+        val maxContacts = 200
+        for (i in 0 until polarAtoms.size) {
+            val a1 = polarAtoms[i]
+            for (j in i + 1 until polarAtoms.size) {
+                val a2 = polarAtoms[j]
+                if (a1.chainId == a2.chainId && kotlin.math.abs(a1.resSeq - a2.resSeq) < 2) continue
+                val dx = a1.x - a2.x
+                val dy = a1.y - a2.y
+                val dz = a1.z - a2.z
+                val distSq = dx * dx + dy * dy + dz * dz
+                if (distSq in (2.4f * 2.4f)..(3.3f * 3.3f)) {
+                    results.add(
+                        PolarContact(
+                            atom1Name = a1.name,
+                            res1Name = a1.resName,
+                            res1Seq = a1.resSeq,
+                            atom2Name = a2.name,
+                            res2Name = a2.resName,
+                            res2Seq = a2.resSeq,
+                            distance = kotlin.math.sqrt(distSq),
+                            x1 = a1.x, y1 = a1.y, z1 = a1.z,
+                            x2 = a2.x, y2 = a2.y, z2 = a2.z
+                        )
+                    )
+                    if (results.size >= maxContacts) break
+                }
+            }
+            if (results.size >= maxContacts) break
         }
         results
     }

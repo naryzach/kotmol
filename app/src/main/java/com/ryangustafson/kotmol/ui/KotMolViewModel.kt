@@ -49,6 +49,12 @@ class KotMolViewModel : ViewModel() {
     private val _labelMode = MutableStateFlow(com.ryangustafson.kotmol.data.model.LabelMode.NONE)
     val labelMode: StateFlow<com.ryangustafson.kotmol.data.model.LabelMode> = _labelMode.asStateFlow()
 
+    private val _customAnnotations = MutableStateFlow<List<com.ryangustafson.kotmol.data.model.CustomAnnotation>>(emptyList())
+    val customAnnotations: StateFlow<List<com.ryangustafson.kotmol.data.model.CustomAnnotation>> = _customAnnotations.asStateFlow()
+
+    private val _showPolarContacts = MutableStateFlow(false)
+    val showPolarContacts: StateFlow<Boolean> = _showPolarContacts.asStateFlow()
+
     private val _highlightDisulfides = MutableStateFlow(true)
     val highlightDisulfides: StateFlow<Boolean> = _highlightDisulfides.asStateFlow()
 
@@ -161,6 +167,29 @@ class KotMolViewModel : ViewModel() {
 
     fun setLabelMode(mode: com.ryangustafson.kotmol.data.model.LabelMode) {
         _labelMode.value = mode
+    }
+
+    fun addCustomAnnotation(resSeq: Int, resName: String, text: String, colorHex: Long = 0xFF38BDF8) {
+        if (text.isBlank()) return
+        val item = com.ryangustafson.kotmol.data.model.CustomAnnotation(
+            resSeq = resSeq,
+            resName = resName,
+            text = text.trim(),
+            colorHex = colorHex
+        )
+        _customAnnotations.value = _customAnnotations.value + item
+    }
+
+    fun removeCustomAnnotation(id: String) {
+        _customAnnotations.value = _customAnnotations.value.filter { it.id != id }
+    }
+
+    fun clearCustomAnnotations() {
+        _customAnnotations.value = emptyList()
+    }
+
+    fun toggleShowPolarContacts() {
+        _showPolarContacts.value = !_showPolarContacts.value
     }
 
     fun toggleHighlightDisulfides() {

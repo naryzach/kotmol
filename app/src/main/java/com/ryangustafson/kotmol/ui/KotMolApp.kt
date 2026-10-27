@@ -6,10 +6,13 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -38,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -126,6 +130,8 @@ fun KotMolApp(viewModel: KotMolViewModel) {
     val autoSpin by viewModel.autoSpin.collectAsState()
     val labelMode by viewModel.labelMode.collectAsState()
     val highlightDisulfides by viewModel.highlightDisulfides.collectAsState()
+    val customAnnotations by viewModel.customAnnotations.collectAsState()
+    val showPolarContacts by viewModel.showPolarContacts.collectAsState()
     val userNotes by viewModel.userNotes.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val statusMessage by viewModel.statusMessage.collectAsState()
@@ -191,7 +197,9 @@ fun KotMolApp(viewModel: KotMolViewModel) {
         depthCueing,
         autoSpin,
         labelMode,
-        highlightDisulfides
+        highlightDisulfides,
+        customAnnotations,
+        showPolarContacts
     ) {
         surfaceViewRef?.let { view ->
             view.renderer.setRepresentation(representation)
@@ -204,6 +212,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
             view.renderer.setHighlightDisulfides(highlightDisulfides)
             view.renderer.depthCueing = depthCueing
             view.renderer.labelMode = labelMode
+            view.renderer.customAnnotations = customAnnotations
             view.isAutoSpinning = autoSpin
             view.requestRender()
         }
@@ -236,6 +245,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                     view.renderer.setHighlightDisulfides(highlightDisulfides)
                     view.renderer.depthCueing = depthCueing
                     view.renderer.labelMode = labelMode
+                    view.renderer.customAnnotations = customAnnotations
                     view.isAutoSpinning = autoSpin
                     view.onSingleTapListener = {
                         isBottomMenuExpanded = !isBottomMenuExpanded
@@ -260,22 +270,58 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                         )
                     }
             ) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Slate950.copy(alpha = 0.85f),
-                    border = androidx.compose.foundation.BorderStroke(
-                        1.dp,
-                        if (label.isKeySite) Color(0xFFEAB308) else Cyan400.copy(alpha = 0.65f)
-                    )
-                ) {
-                    Text(
-                        text = label.text,
-                        color = if (label.isKeySite) Color(0xFFFDE047) else Color.White,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
+                if (label.isCustom) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Slate950.copy(alpha = 0.92f),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.5.dp,
+                            Color(label.customColorHex)
+                        )
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                        ) {
+                            Text(text = "📍", fontSize = 10.sp)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Column {
+                                Text(
+                                    text = label.text,
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                label.subText?.let { sub ->
+                                    Text(
+                                        text = sub,
+                                        color = Color(label.customColorHex),
+                                        fontSize = 9.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Slate950.copy(alpha = 0.85f),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (label.isKeySite) Color(0xFFEAB308) else Cyan400.copy(alpha = 0.65f)
+                        )
+                    ) {
+                        Text(
+                            text = label.text,
+                            color = if (label.isKeySite) Color(0xFFFDE047) else Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
         }
@@ -287,192 +333,194 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                 .statusBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.Top
         ) {
-            // Left Cluster: Molecule Badge & Pencil Annotate Button
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // Molecule Badge
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Slate900.copy(alpha = 0.88f))
-                        .border(1.dp, Slate700, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = "⬢",
-                        color = Cyan400,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "KotMol",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Cyan500.copy(alpha = 0.2f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = molecule.id,
-                            color = Cyan400,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-                }
-
+            // Left: Molecule Badge
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Slate900.copy(alpha = 0.88f))
+                    .border(1.dp, Slate700, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = "⬢",
+                    color = Cyan400,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "KotMol",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
                 Spacer(modifier = Modifier.width(8.dp))
-
-                // Pencil Annotate Button
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Slate900.copy(alpha = 0.88f))
-                        .border(1.dp, Slate700, RoundedCornerShape(12.dp))
-                        .clickable { showAnnotationSheet = true }
-                        .padding(horizontal = 9.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Cyan500.copy(alpha = 0.2f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = "Annotations & Labels",
-                        tint = Cyan400,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "Annotate",
-                        color = Slate400,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
+                        text = molecule.id,
+                        color = Cyan400,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace
                     )
                 }
             }
 
-            // Right Cluster: Expandable Icon-Only Actions Bar with Subtle Animation
+            // Right Cluster: Pencil Annotate Button + Vertical Dropdown Menu
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Slate900.copy(alpha = 0.90f))
-                    .border(1.dp, Slate700, RoundedCornerShape(14.dp))
-                    .padding(3.dp)
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                AnimatedVisibility(
-                    visible = isTopBarActionsExpanded,
-                    enter = fadeIn() + expandHorizontally(),
-                    exit = fadeOut() + shrinkHorizontally()
+                // Upper Pencil Annotate Button
+                IconButton(
+                    onClick = { showAnnotationSheet = true },
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Slate900.copy(alpha = 0.90f))
+                        .border(
+                            1.dp,
+                            if (customAnnotations.isNotEmpty() || labelMode != LabelMode.NONE) Cyan400 else Slate700,
+                            RoundedCornerShape(12.dp)
+                        )
+                        .size(38.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "Annotations & 3D Labels",
+                        tint = if (customAnnotations.isNotEmpty() || labelMode != LabelMode.NONE) Cyan400 else Color.White,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+
+                // Vertical Actions Menu (Expands vertically downwards)
+                Box(contentAlignment = Alignment.TopEnd) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Slate900.copy(alpha = 0.92f))
+                            .border(1.dp, Slate700, RoundedCornerShape(14.dp))
+                            .padding(2.dp)
                     ) {
-                        // Open File
+                        // Toggle Button
                         IconButton(
-                            onClick = {
-                                isTopBarActionsExpanded = false
-                                filePickerLauncher.launch(arrayOf("*/*", "chemical/*", "text/*", "application/octet-stream"))
-                            },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(Icons.Default.FolderOpen, contentDescription = "Open File", tint = Cyan400, modifier = Modifier.size(19.dp))
-                        }
-
-                        // wwPDB Fetch
-                        IconButton(
-                            onClick = {
-                                isTopBarActionsExpanded = false
-                                showFetchDialog = true
-                            },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(Icons.Default.CloudDownload, contentDescription = "RCSB wwPDB Fetch", tint = Color.White, modifier = Modifier.size(19.dp))
-                        }
-
-                        // Sample Molecules
-                        Box {
-                            IconButton(
-                                onClick = { showSampleMenu = true },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Default.List, contentDescription = "Samples", tint = Color.White, modifier = Modifier.size(19.dp))
-                            }
-                            DropdownMenu(
-                                expanded = showSampleMenu,
-                                onDismissRequest = { showSampleMenu = false },
-                                modifier = Modifier.background(Slate800)
-                            ) {
-                                SampleMolecules.SAMPLES.forEachIndexed { idx, sample ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column {
-                                                Text(
-                                                    text = sample.name,
-                                                    color = if (idx == currentSampleIdx) Cyan400 else Color.White,
-                                                    fontWeight = if (idx == currentSampleIdx) FontWeight.Bold else FontWeight.Normal,
-                                                    fontSize = 13.sp
-                                                )
-                                                Text(text = sample.description, color = Slate400, fontSize = 11.sp)
-                                            }
-                                        },
-                                        onClick = {
-                                            showSampleMenu = false
-                                            isTopBarActionsExpanded = false
-                                            viewModel.loadSample(context, idx)
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        // Auto-spin Turntable
-                        IconButton(
-                            onClick = { viewModel.toggleAutoSpin() },
+                            onClick = { isTopBarActionsExpanded = !isTopBarActionsExpanded },
                             modifier = Modifier.size(34.dp)
                         ) {
                             Icon(
-                                Icons.Default.RotateRight,
-                                contentDescription = "Auto Spin",
-                                tint = if (autoSpin) Cyan400 else Slate400,
-                                modifier = Modifier.size(19.dp)
+                                imageVector = if (isTopBarActionsExpanded) Icons.Default.Close else Icons.Default.MoreVert,
+                                contentDescription = "Quick Actions",
+                                tint = Cyan400,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
 
-                        // Reset Camera
-                        IconButton(
-                            onClick = {
-                                surfaceViewRef?.renderer?.resetCamera()
-                                surfaceViewRef?.requestRender()
-                            },
-                            modifier = Modifier.size(34.dp)
+                        AnimatedVisibility(
+                            visible = isTopBarActionsExpanded,
+                            enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(150)) + expandVertically(animationSpec = androidx.compose.animation.core.tween(200)),
+                            exit = fadeOut(animationSpec = androidx.compose.animation.core.tween(120)) + shrinkVertically(animationSpec = androidx.compose.animation.core.tween(180))
                         ) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Reset View", tint = Slate400, modifier = Modifier.size(19.dp))
-                        }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.padding(top = 2.dp)
+                            ) {
+                                // Open File
+                                IconButton(
+                                    onClick = {
+                                        isTopBarActionsExpanded = false
+                                        filePickerLauncher.launch(arrayOf("*/*", "chemical/*", "text/*", "application/octet-stream"))
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Default.FolderOpen, contentDescription = "Open File", tint = Cyan400, modifier = Modifier.size(19.dp))
+                                }
 
-                        Spacer(modifier = Modifier.width(2.dp))
+                                // wwPDB Fetch
+                                IconButton(
+                                    onClick = {
+                                        isTopBarActionsExpanded = false
+                                        showFetchDialog = true
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Default.CloudDownload, contentDescription = "RCSB wwPDB Fetch", tint = Color.White, modifier = Modifier.size(19.dp))
+                                }
+
+                                // Sample Molecules
+                                Box {
+                                    IconButton(
+                                        onClick = { showSampleMenu = true },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(Icons.Default.List, contentDescription = "Samples", tint = Color.White, modifier = Modifier.size(19.dp))
+                                    }
+                                    DropdownMenu(
+                                        expanded = showSampleMenu,
+                                        onDismissRequest = { showSampleMenu = false },
+                                        modifier = Modifier.background(Slate800)
+                                    ) {
+                                        SampleMolecules.SAMPLES.forEachIndexed { idx, sample ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Column {
+                                                        Text(
+                                                            text = sample.name,
+                                                            color = if (idx == currentSampleIdx) Cyan400 else Color.White,
+                                                            fontWeight = if (idx == currentSampleIdx) FontWeight.Bold else FontWeight.Normal,
+                                                            fontSize = 13.sp
+                                                        )
+                                                        Text(text = sample.description, color = Slate400, fontSize = 11.sp)
+                                                    }
+                                                },
+                                                onClick = {
+                                                    showSampleMenu = false
+                                                    isTopBarActionsExpanded = false
+                                                    viewModel.loadSample(context, idx)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Auto-spin Turntable
+                                IconButton(
+                                    onClick = { viewModel.toggleAutoSpin() },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.RotateRight,
+                                        contentDescription = "Auto Spin",
+                                        tint = if (autoSpin) Cyan400 else Slate400,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+
+                                // Reset Camera
+                                IconButton(
+                                    onClick = {
+                                        isTopBarActionsExpanded = false
+                                        surfaceViewRef?.renderer?.resetCamera()
+                                        surfaceViewRef?.requestRender()
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = "Reset View", tint = Slate400, modifier = Modifier.size(19.dp))
+                                }
+                            }
+                        }
                     }
                 }
-
-                // Toggle Button (Starts collapsed as a single sleek icon)
-                IconButton(
-                    onClick = { isTopBarActionsExpanded = !isTopBarActionsExpanded },
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isTopBarActionsExpanded) Icons.Default.Close else Icons.Default.MoreVert,
-                        contentDescription = "Toggle Actions Menu",
-                        tint = if (isTopBarActionsExpanded) Slate400 else Cyan400,
-                        modifier = Modifier.size(20.dp)
-                    )
+            }
+        }
                 }
             }
         }
@@ -857,6 +905,9 @@ fun KotMolApp(viewModel: KotMolViewModel) {
         if (showAnnotationSheet) {
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             var currentNotesText by remember { mutableStateOf(userNotes) }
+            var newAnnoResSeq by remember { mutableStateOf("1") }
+            var newAnnoText by remember { mutableStateOf("") }
+            var newAnnoColorHex by remember { mutableStateOf(0xFF38BDF8) }
 
             ModalBottomSheet(
                 onDismissRequest = {
@@ -903,11 +954,199 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // + ADD CUSTOM 3D ANNOTATION PIN
+                    Text(
+                        text = "ADD CUSTOM 3D ANNOTATION PIN",
+                        color = Slate400,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Slate800,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Slate700),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            // Row for residue selection and preview
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Residue #:", color = Slate300, fontSize = 12.sp)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    OutlinedTextField(
+                                        value = newAnnoResSeq,
+                                        onValueChange = { if (it.all { ch -> ch.isDigit() }) newAnnoResSeq = it },
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedTextColor = Color.White,
+                                            unfocusedTextColor = Color.White,
+                                            focusedBorderColor = Cyan400,
+                                            unfocusedBorderColor = Slate600,
+                                            focusedContainerColor = Slate900,
+                                            unfocusedContainerColor = Slate900
+                                        ),
+                                        modifier = Modifier.width(68.dp).height(48.dp)
+                                    )
+                                }
+                                val curSeq = newAnnoResSeq.toIntOrNull() ?: 1
+                                val resMatch = molecule.atoms.firstOrNull { it.resSeq == curSeq }?.resName ?: "RES"
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = Cyan500.copy(alpha = 0.2f),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Cyan400.copy(alpha = 0.4f)),
+                                    modifier = Modifier.padding(start = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "$resMatch $curSeq",
+                                        color = Cyan400,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Note text field
+                            OutlinedTextField(
+                                value = newAnnoText,
+                                onValueChange = { newAnnoText = it },
+                                placeholder = { Text("Label (e.g. Active site, Zn site)...", color = Slate500, fontSize = 12.sp) },
+                                singleLine = true,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    focusedBorderColor = Cyan400,
+                                    unfocusedBorderColor = Slate600,
+                                    focusedContainerColor = Slate900,
+                                    unfocusedContainerColor = Slate900
+                                ),
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Color chips & Pin Button
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val colors = listOf(
+                                    0xFF38BDF8 to "Cyan",
+                                    0xFFFBBF24 to "Gold",
+                                    0xFF34D399 to "Green",
+                                    0xFFFB7185 to "Rose"
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    colors.forEach { (cHex, _) ->
+                                        Box(
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(cHex))
+                                                .border(
+                                                    if (newAnnoColorHex == cHex) 2.dp else 1.dp,
+                                                    if (newAnnoColorHex == cHex) Color.White else Color.Transparent,
+                                                    CircleShape
+                                                )
+                                                .clickable { newAnnoColorHex = cHex }
+                                        )
+                                    }
+                                }
+
+                                Button(
+                                    onClick = {
+                                        val seq = newAnnoResSeq.toIntOrNull() ?: 1
+                                        val rName = molecule.atoms.firstOrNull { it.resSeq == seq }?.resName ?: "RES"
+                                        if (newAnnoText.isNotBlank()) {
+                                            viewModel.addCustomAnnotation(seq, rName, newAnnoText, newAnnoColorHex)
+                                            newAnnoText = ""
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Cyan500),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Text("+ Pin Label", color = Slate950, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
+                    // ACTIVE CUSTOM PINS
+                    if (customAnnotations.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "PINNED 3D ANNOTATIONS (${customAnnotations.size})",
+                                color = Slate400,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+                            TextButton(
+                                onClick = { viewModel.clearCustomAnnotations() },
+                                modifier = Modifier.height(24.dp),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                            ) {
+                                Text("Clear All", color = Color(0xFFFB7185), fontSize = 11.sp)
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            customAnnotations.forEach { anno ->
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Slate800,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(anno.colorHex).copy(alpha = 0.5f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text("📍", fontSize = 12.sp)
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Column {
+                                                Text(text = anno.text, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                Text(text = "${anno.resName} ${anno.resSeq}", color = Color(anno.colorHex), fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = { viewModel.removeCustomAnnotation(anno.id) },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete Pin", tint = Slate400, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     // 3D Atomic Labels Selector
                     Text(
-                        text = "3D ATOM & RESIDUE LABELS (MOVE WITH MODEL)",
+                        text = "AUTOMATIC 3D RESIDUE LABELS",
                         color = Slate400,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
@@ -988,6 +1227,48 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                             color = Slate400,
                             fontSize = 12.sp
                         )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Polar Contacts / Hydrogen Bonds (from OxideMol)
+                    Text(
+                        text = "HYDROGEN BONDS / POLAR CONTACTS (OXIDEMOL)",
+                        color = Slate400,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Slate800,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Slate700),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text("Donor / Acceptor Contacts (2.4 - 3.3 Å)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text("Backbone & Polar Sidechain Interactions", color = Slate400, fontSize = 10.sp)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Cyan500.copy(alpha = 0.2f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Cyan400.copy(alpha = 0.4f))
+                            ) {
+                                Text(
+                                    text = "${molecule.polarContacts.size} detected",
+                                    color = Cyan400,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
