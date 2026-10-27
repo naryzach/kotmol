@@ -3,10 +3,12 @@ package com.ryangustafson.kotmol.ui
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryangustafson.kotmol.data.model.BackgroundTheme
 import com.ryangustafson.kotmol.data.model.ColorScheme
 import com.ryangustafson.kotmol.data.model.Molecule
 import com.ryangustafson.kotmol.data.model.Representation
 import com.ryangustafson.kotmol.data.network.RcsbClient
+import com.ryangustafson.kotmol.data.parser.PdbParser
 import com.ryangustafson.kotmol.data.sample.SampleMolecules
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,8 +28,23 @@ class KotMolViewModel : ViewModel() {
     private val _colorScheme = MutableStateFlow(ColorScheme.CPK)
     val colorScheme: StateFlow<ColorScheme> = _colorScheme.asStateFlow()
 
+    private val _backgroundTheme = MutableStateFlow(BackgroundTheme.DARK_SLATE)
+    val backgroundTheme: StateFlow<BackgroundTheme> = _backgroundTheme.asStateFlow()
+
     private val _filterWaters = MutableStateFlow(false)
     val filterWaters: StateFlow<Boolean> = _filterWaters.asStateFlow()
+
+    private val _filterHydrogens = MutableStateFlow(false)
+    val filterHydrogens: StateFlow<Boolean> = _filterHydrogens.asStateFlow()
+
+    private val _filterLigands = MutableStateFlow(false)
+    val filterLigands: StateFlow<Boolean> = _filterLigands.asStateFlow()
+
+    private val _depthCueing = MutableStateFlow(true)
+    val depthCueing: StateFlow<Boolean> = _depthCueing.asStateFlow()
+
+    private val _autoSpin = MutableStateFlow(false)
+    val autoSpin: StateFlow<Boolean> = _autoSpin.asStateFlow()
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
@@ -77,6 +94,27 @@ class KotMolViewModel : ViewModel() {
         }
     }
 
+    fun loadPdbContent(content: String, fileName: String) {
+        viewModelScope.launch {
+            try {
+                _isLoading.value = true
+                _statusMessage.value = "Parsing $fileName..."
+                val idName = fileName.substringBeforeLast(".").uppercase().take(12).ifEmpty { "CUSTOM" }
+                val mol = PdbParser.parse(content, defaultId = idName)
+                if (mol.atoms.isEmpty()) {
+                    _statusMessage.value = "No atoms parsed from $fileName"
+                } else {
+                    _molecule.value = mol
+                    _statusMessage.value = "Loaded $fileName: ${mol.totalAtoms} atoms, ${mol.totalBonds} bonds"
+                }
+            } catch (e: Exception) {
+                _statusMessage.value = "Failed to parse $fileName: ${e.message}"
+            } finally {
+                _isLoading.value = false
+            }
+        }
+    }
+
     fun setRepresentation(rep: Representation) {
         _representation.value = rep
     }
@@ -85,8 +123,32 @@ class KotMolViewModel : ViewModel() {
         _colorScheme.value = scheme
     }
 
+    fun setBackgroundTheme(theme: BackgroundTheme) {
+        _backgroundTheme.value = theme
+    }
+
     fun toggleFilterWaters() {
         _filterWaters.value = !_filterWaters.value
+    }
+
+    fun toggleFilterHydrogens() {
+        _filterHydrogens.value = !_filterHydrogens.value
+    }
+
+    fun toggleFilterLigands() {
+        _filterLigands.value = !_filterLigands.value
+    }
+
+    fun toggleDepthCueing() {
+        _depthCueing.value = !_depthCueing.value
+    }
+
+    fun toggleAutoSpin() {
+        _autoSpin.value = !_autoSpin.value
+    }
+
+    fun setStatusMessage(msg: String) {
+        _statusMessage.value = msg
     }
 
     fun dismissStatus() {

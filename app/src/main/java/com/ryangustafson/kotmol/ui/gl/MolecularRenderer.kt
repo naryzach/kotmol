@@ -4,7 +4,9 @@ import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.ryangustafson.kotmol.data.model.Atom
+import com.ryangustafson.kotmol.data.model.BackgroundTheme
 import com.ryangustafson.kotmol.data.model.ColorScheme
+import com.ryangustafson.kotmol.data.model.Element
 import com.ryangustafson.kotmol.data.model.Molecule
 import com.ryangustafson.kotmol.data.model.Representation
 import java.nio.ByteBuffer
@@ -31,6 +33,15 @@ class MolecularRenderer : GLSurfaceView.Renderer {
     var panY = 0.0f
     var zoom = 1.0f
 
+    var isAutoSpinning = false
+    var depthCueing = true
+    var backgroundTheme = BackgroundTheme.DARK_SLATE
+        set(value) {
+            field = value
+            bgNeedsUpdate = true
+        }
+
+    private var bgNeedsUpdate = true
     private var maxHardwarePointSize = 1024.0f
 
     // Molecule and visualization settings
@@ -38,6 +49,8 @@ class MolecularRenderer : GLSurfaceView.Renderer {
     private var representation: Representation = Representation.BALL_AND_STICK
     private var colorScheme: ColorScheme = ColorScheme.CPK
     private var filterWaters: Boolean = false
+    private var filterHydrogens: Boolean = false
+    private var filterLigands: Boolean = false
 
     // OpenGL Buffers
     private var atomVertexBuffer: FloatBuffer? = null
@@ -53,18 +66,28 @@ class MolecularRenderer : GLSurfaceView.Renderer {
     private var sphereProgram = 0
     private var lineProgram = 0
 
-    // Shader Locations
+    // Sphere Shader Locations
     private var uSphereMvpLoc = 0
     private var uSphereMvLoc = 0
     private var uSphereProjLoc = 0
     private var uSphereViewportLoc = 0
     private var uSphereZoomLoc = 0
     private var uSphereMaxPointSizeLoc = 0
+    private var uSphereFogEnabledLoc = 0
+    private var uSphereFogNearLoc = 0
+    private var uSphereFogFarLoc = 0
+    private var uSphereBgColorLoc = 0
     private var aSpherePosLoc = 0
     private var aSphereColorLoc = 0
     private var aSphereRadiusLoc = 0
 
+    // Line Shader Locations
     private var uLineMvpLoc = 0
+    private var uLineMvLoc = 0
+    private var uLineFogEnabledLoc = 0
+    private var uLineFogNearLoc = 0
+    private var uLineFogFarLoc = 0
+    private var uLineBgColorLoc = 0
     private var aLinePosLoc = 0
     private var aLineColorLoc = 0
 
@@ -97,6 +120,20 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         }
     }
 
+    fun setFilterHydrogens(filter: Boolean) {
+        if (filterHydrogens != filter) {
+            filterHydrogens = filter
+            dataNeedsRebuild = true
+        }
+    }
+
+    fun setFilterLigands(filter: Boolean) {
+        if (filterLigands != filter) {
+            filterLigands = filter
+            dataNeedsRebuild = true
+        }
+    }
+
     fun resetCamera() {
         rotX = 15.0f
         rotY = 25.0f
@@ -105,8 +142,18 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         zoom = 1.0f
     }
 
+    /**
+     * Exact 1:1 screen-to-world pixel mapping at the molecule's focal plane.
+     * Perspective FOV is 45.0 degrees. 2 * tan(22.5 deg) = 0.82842712.
+     */
+    fun getWorldUnitsPerPixel(): Float {
+        val cameraDistance = currentMolecule.maxExtent * 2.8f + 10.0f
+        val visibleWorldHeight = cameraDistance * 0.82842712f
+        return visibleWorldHeight / viewportHeight.coerceAtLeast(1)
+    }
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glClearColor(0.043f, 0.059f, 0.098f, 1.0f) // #0B0F19 Dark slate
+        updateClearColor()
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthFunc(GLES20.GL_LEQUAL)
         GLES20.glEnable(GLES20.GL_BLEND)
@@ -121,6 +168,11 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         dataNeedsRebuild = true
     }
 
+    private fun updateClearColor() {
+        GLES20.glClearColor(backgroundTheme.r, backgroundTheme.g, backgroundTheme.b, 1.0f)
+        bgNeedsUpdate = false
+    }
+
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         viewportWidth = width
         viewportHeight = height
@@ -131,13 +183,21 @@ class MolecularRenderer : GLSurfaceView.Renderer {
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        if (bgNeedsUpdate) {
+            updateClearColor()
+        }
+
         if (dataNeedsRebuild) {
             rebuildBuffers()
             dataNeedsRebuild = false
         }
 
+        if (isAutoSpinning) {
+            rotY = (rotY + 0.45f) % 360f
+        }
+
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-        if (atomCount == 0) return
+        if (atomCount == 0 && bondVertexCount == 0) return
 
         // Camera stays at a safe distance outside the molecule bounding sphere
         val cameraDistance = currentMolecule.maxExtent * 2.8f + 10.0f
@@ -158,10 +218,19 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         Matrix.multiplyMM(mvMatrix, 0, viewMatrix, 0, modelMatrix, 0)
         Matrix.multiplyMM(mvpMatrix, 0, projectionMatrix, 0, mvMatrix, 0)
 
+        val fogNear = (cameraDistance - currentMolecule.maxExtent * zoom * 0.7f).coerceAtLeast(1.0f)
+        val fogFar = (cameraDistance + currentMolecule.maxExtent * zoom * 1.5f).coerceAtLeast(fogNear + 5.0f)
+        val fogEnabledVal = if (depthCueing) 1.0f else 0.0f
+
         // 1. Draw Bonds
         if (bondVertexCount > 0 && representation != Representation.SPACEFILL) {
             GLES20.glUseProgram(lineProgram)
             GLES20.glUniformMatrix4fv(uLineMvpLoc, 1, false, mvpMatrix, 0)
+            GLES20.glUniformMatrix4fv(uLineMvLoc, 1, false, mvMatrix, 0)
+            GLES20.glUniform1f(uLineFogEnabledLoc, fogEnabledVal)
+            GLES20.glUniform1f(uLineFogNearLoc, fogNear)
+            GLES20.glUniform1f(uLineFogFarLoc, fogFar)
+            GLES20.glUniform3f(uLineBgColorLoc, backgroundTheme.r, backgroundTheme.g, backgroundTheme.b)
 
             bondVertexBuffer?.position(0)
             GLES20.glEnableVertexAttribArray(aLinePosLoc)
@@ -172,9 +241,10 @@ class MolecularRenderer : GLSurfaceView.Renderer {
             GLES20.glVertexAttribPointer(aLineColorLoc, 4, GLES20.GL_FLOAT, false, 0, bondColorBuffer)
 
             val lineWidth = when (representation) {
-                Representation.STICKS -> (6.0f * zoom).coerceIn(4.0f, 24.0f)
-                Representation.BACKBONE -> (5.0f * zoom).coerceIn(3.0f, 18.0f)
-                else -> (3.5f * zoom).coerceIn(2.0f, 14.0f)
+                Representation.STICKS -> (5.5f * zoom).coerceIn(1.2f, 22.0f)
+                Representation.BACKBONE -> (4.5f * zoom).coerceIn(1.0f, 18.0f)
+                Representation.WIREFRAME -> 2.2f
+                else -> (3.2f * zoom).coerceIn(0.6f, 14.0f)
             }
             GLES20.glLineWidth(lineWidth)
             GLES20.glDrawArrays(GLES20.GL_LINES, 0, bondVertexCount)
@@ -183,8 +253,8 @@ class MolecularRenderer : GLSurfaceView.Renderer {
             GLES20.glDisableVertexAttribArray(aLineColorLoc)
         }
 
-        // 2. Draw Atoms (Lit Spheres)
-        if (atomCount > 0) {
+        // 2. Draw Atoms (Lit Spheres) - skipped in WIREFRAME
+        if (atomCount > 0 && representation != Representation.WIREFRAME) {
             GLES20.glUseProgram(sphereProgram)
             GLES20.glUniformMatrix4fv(uSphereMvpLoc, 1, false, mvpMatrix, 0)
             GLES20.glUniformMatrix4fv(uSphereMvLoc, 1, false, mvMatrix, 0)
@@ -192,6 +262,10 @@ class MolecularRenderer : GLSurfaceView.Renderer {
             GLES20.glUniform2f(uSphereViewportLoc, viewportWidth.toFloat(), viewportHeight.toFloat())
             GLES20.glUniform1f(uSphereZoomLoc, zoom)
             GLES20.glUniform1f(uSphereMaxPointSizeLoc, maxHardwarePointSize)
+            GLES20.glUniform1f(uSphereFogEnabledLoc, fogEnabledVal)
+            GLES20.glUniform1f(uSphereFogNearLoc, fogNear)
+            GLES20.glUniform1f(uSphereFogFarLoc, fogFar)
+            GLES20.glUniform3f(uSphereBgColorLoc, backgroundTheme.r, backgroundTheme.g, backgroundTheme.b)
 
             atomVertexBuffer?.position(0)
             GLES20.glEnableVertexAttribArray(aSpherePosLoc)
@@ -227,47 +301,55 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         for (i in rawAtoms.indices) {
             val a = rawAtoms[i]
             if (filterWaters && a.isWater) continue
+            if (filterHydrogens && a.element == Element.H) continue
+            if (filterLigands && a.isHetero && !a.isWater) continue
             if (representation == Representation.BACKBONE && !a.isAlphaCarbon) continue
 
             indexRemap[i] = visibleAtoms.size
             visibleAtoms.add(a)
         }
 
-        atomCount = visibleAtoms.size
-        if (atomCount == 0) return
+        atomCount = if (representation == Representation.WIREFRAME) 0 else visibleAtoms.size
 
-        val posBytes = ByteBuffer.allocateDirect(atomCount * 3 * 4).order(ByteOrder.nativeOrder())
-        val colBytes = ByteBuffer.allocateDirect(atomCount * 4 * 4).order(ByteOrder.nativeOrder())
-        val radBytes = ByteBuffer.allocateDirect(atomCount * 1 * 4).order(ByteOrder.nativeOrder())
+        if (visibleAtoms.isNotEmpty() && representation != Representation.WIREFRAME) {
+            val posBytes = ByteBuffer.allocateDirect(visibleAtoms.size * 3 * 4).order(ByteOrder.nativeOrder())
+            val colBytes = ByteBuffer.allocateDirect(visibleAtoms.size * 4 * 4).order(ByteOrder.nativeOrder())
+            val radBytes = ByteBuffer.allocateDirect(visibleAtoms.size * 1 * 4).order(ByteOrder.nativeOrder())
 
-        val posBuf = posBytes.asFloatBuffer()
-        val colBuf = colBytes.asFloatBuffer()
-        val radBuf = radBytes.asFloatBuffer()
+            val posBuf = posBytes.asFloatBuffer()
+            val colBuf = colBytes.asFloatBuffer()
+            val radBuf = radBytes.asFloatBuffer()
 
-        val scale = when (representation) {
-            Representation.BALL_AND_STICK -> 0.35f
-            Representation.SPACEFILL -> 0.95f
-            Representation.STICKS -> 0.18f
-            Representation.BACKBONE -> 0.45f
+            val scale = when (representation) {
+                Representation.BALL_AND_STICK -> 0.35f
+                Representation.SPACEFILL -> 0.95f
+                Representation.STICKS -> 0.18f
+                Representation.BACKBONE -> 0.45f
+                Representation.WIREFRAME -> 0.0f
+            }
+
+            for (a in visibleAtoms) {
+                posBuf.put(a.x)
+                posBuf.put(a.y)
+                posBuf.put(a.z)
+
+                val (r, g, b) = calculateAtomColor(a)
+                colBuf.put(r)
+                colBuf.put(g)
+                colBuf.put(b)
+                colBuf.put(1.0f)
+
+                radBuf.put(a.element.vdwRadius * scale)
+            }
+
+            atomVertexBuffer = posBuf
+            atomColorBuffer = colBuf
+            atomRadiusBuffer = radBuf
+        } else {
+            atomVertexBuffer = null
+            atomColorBuffer = null
+            atomRadiusBuffer = null
         }
-
-        for (a in visibleAtoms) {
-            posBuf.put(a.x)
-            posBuf.put(a.y)
-            posBuf.put(a.z)
-
-            val (r, g, b) = calculateAtomColor(a)
-            colBuf.put(r)
-            colBuf.put(g)
-            colBuf.put(b)
-            colBuf.put(1.0f)
-
-            radBuf.put(a.element.vdwRadius * scale)
-        }
-
-        atomVertexBuffer = posBuf
-        atomColorBuffer = colBuf
-        atomRadiusBuffer = radBuf
 
         // Build Bonds
         val visibleBonds = mutableListOf<Pair<Int, Int>>()
@@ -337,6 +419,46 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         return when (colorScheme) {
             ColorScheme.CPK -> {
                 Triple(a.element.red, a.element.green, a.element.blue)
+            }
+            ColorScheme.RAINBOW -> {
+                val minR = currentMolecule.minResSeq
+                val maxR = currentMolecule.maxResSeq
+                val t = if (maxR > minR) ((a.resSeq - minR).toFloat() / (maxR - minR)).coerceIn(0f, 1f) else 0.5f
+                // Blue -> Cyan -> Green -> Yellow -> Red
+                when {
+                    t < 0.25f -> {
+                        val s = t / 0.25f
+                        Triple(
+                            0.15f * (1f - s) + 0.00f * s,
+                            0.35f * (1f - s) + 0.85f * s,
+                            0.95f
+                        )
+                    }
+                    t < 0.50f -> {
+                        val s = (t - 0.25f) / 0.25f
+                        Triple(
+                            0.00f * (1f - s) + 0.15f * s,
+                            0.85f,
+                            0.95f * (1f - s) + 0.35f * s
+                        )
+                    }
+                    t < 0.75f -> {
+                        val s = (t - 0.50f) / 0.25f
+                        Triple(
+                            0.15f * (1f - s) + 0.98f * s,
+                            0.85f * (1f - s) + 0.75f * s,
+                            0.35f * (1f - s) + 0.10f * s
+                        )
+                    }
+                    else -> {
+                        val s = (t - 0.75f) / 0.25f
+                        Triple(
+                            0.98f * (1f - s) + 0.95f * s,
+                            0.75f * (1f - s) + 0.20f * s,
+                            0.10f * (1f - s) + 0.20f * s
+                        )
+                    }
+                }
             }
             ColorScheme.SECONDARY_STRUCTURE -> {
                 when {
@@ -411,23 +533,30 @@ class MolecularRenderer : GLSurfaceView.Renderer {
             attribute float aRadius;
 
             varying vec4 vColor;
+            varying float vEyeDist;
 
             void main() {
                 vColor = aColor;
                 vec4 eyePos = uMV * vec4(aPosition, 1.0);
+                vEyeDist = -eyePos.z;
                 gl_Position = uMVP * vec4(aPosition, 1.0);
 
                 float dist = -eyePos.z;
                 float projFactor = uViewport.y * uProj[1][1] * 0.5;
-                // Scale sphere radius with zoom
                 float size = (aRadius * uZoom * projFactor) / max(dist, 1.0);
-                gl_PointSize = clamp(size, 2.0, uMaxPointSize);
+                gl_PointSize = clamp(size, 0.5, uMaxPointSize);
             }
         """.trimIndent()
 
         val sphereFragmentShader = """
             precision mediump float;
             varying vec4 vColor;
+            varying float vEyeDist;
+
+            uniform float uFogEnabled;
+            uniform float uFogNear;
+            uniform float uFogFar;
+            uniform vec3 uBgColor;
 
             void main() {
                 vec2 coord = gl_PointCoord * 2.0 - 1.0;
@@ -448,18 +577,28 @@ class MolecularRenderer : GLSurfaceView.Renderer {
                 float spec = pow(max(dot(normal, halfDir), 0.0), 32.0) * 0.45;
 
                 vec3 rgb = vColor.rgb * (ambient + diff) + vec3(spec);
+
+                if (uFogEnabled > 0.5) {
+                    float fog = clamp((vEyeDist - uFogNear) / max(uFogFar - uFogNear, 0.001), 0.0, 0.70);
+                    rgb = mix(rgb, uBgColor, fog);
+                }
+
                 gl_FragColor = vec4(rgb, vColor.a);
             }
         """.trimIndent()
 
         val lineVertexShader = """
             uniform mat4 uMVP;
+            uniform mat4 uMV;
             attribute vec3 aPosition;
             attribute vec4 aColor;
             varying vec4 vColor;
+            varying float vEyeDist;
 
             void main() {
                 vColor = aColor;
+                vec4 eyePos = uMV * vec4(aPosition, 1.0);
+                vEyeDist = -eyePos.z;
                 gl_Position = uMVP * vec4(aPosition, 1.0);
             }
         """.trimIndent()
@@ -467,9 +606,20 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         val lineFragmentShader = """
             precision mediump float;
             varying vec4 vColor;
+            varying float vEyeDist;
+
+            uniform float uFogEnabled;
+            uniform float uFogNear;
+            uniform float uFogFar;
+            uniform vec3 uBgColor;
 
             void main() {
-                gl_FragColor = vColor;
+                vec3 rgb = vColor.rgb;
+                if (uFogEnabled > 0.5) {
+                    float fog = clamp((vEyeDist - uFogNear) / max(uFogFar - uFogNear, 0.001), 0.0, 0.70);
+                    rgb = mix(rgb, uBgColor, fog);
+                }
+                gl_FragColor = vec4(rgb, vColor.a);
             }
         """.trimIndent()
 
@@ -480,12 +630,21 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         uSphereViewportLoc = GLES20.glGetUniformLocation(sphereProgram, "uViewport")
         uSphereZoomLoc = GLES20.glGetUniformLocation(sphereProgram, "uZoom")
         uSphereMaxPointSizeLoc = GLES20.glGetUniformLocation(sphereProgram, "uMaxPointSize")
+        uSphereFogEnabledLoc = GLES20.glGetUniformLocation(sphereProgram, "uFogEnabled")
+        uSphereFogNearLoc = GLES20.glGetUniformLocation(sphereProgram, "uFogNear")
+        uSphereFogFarLoc = GLES20.glGetUniformLocation(sphereProgram, "uFogFar")
+        uSphereBgColorLoc = GLES20.glGetUniformLocation(sphereProgram, "uBgColor")
         aSpherePosLoc = GLES20.glGetAttribLocation(sphereProgram, "aPosition")
         aSphereColorLoc = GLES20.glGetAttribLocation(sphereProgram, "aColor")
         aSphereRadiusLoc = GLES20.glGetAttribLocation(sphereProgram, "aRadius")
 
         lineProgram = createProgram(lineVertexShader, lineFragmentShader)
         uLineMvpLoc = GLES20.glGetUniformLocation(lineProgram, "uMVP")
+        uLineMvLoc = GLES20.glGetUniformLocation(lineProgram, "uMV")
+        uLineFogEnabledLoc = GLES20.glGetUniformLocation(lineProgram, "uFogEnabled")
+        uLineFogNearLoc = GLES20.glGetUniformLocation(lineProgram, "uFogNear")
+        uLineFogFarLoc = GLES20.glGetUniformLocation(lineProgram, "uFogFar")
+        uLineBgColorLoc = GLES20.glGetUniformLocation(lineProgram, "uBgColor")
         aLinePosLoc = GLES20.glGetAttribLocation(lineProgram, "aPosition")
         aLineColorLoc = GLES20.glGetAttribLocation(lineProgram, "aColor")
     }

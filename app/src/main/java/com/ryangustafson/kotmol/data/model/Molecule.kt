@@ -51,6 +51,9 @@ data class Molecule(
     val minB: Float = atoms.minOfOrNull { it.tempFactor } ?: 0.0f
     val maxB: Float = atoms.maxOfOrNull { it.tempFactor } ?: 100.0f
 
+    val minResSeq: Int = atoms.filter { !it.isHetero }.minOfOrNull { it.resSeq } ?: 1
+    val maxResSeq: Int = atoms.filter { !it.isHetero }.maxOfOrNull { it.resSeq } ?: 100
+
     companion object {
         val EMPTY = Molecule(
             id = "EMPTY",
@@ -84,13 +87,22 @@ enum class Representation(val displayName: String) {
     BALL_AND_STICK("Ball & Stick"),
     SPACEFILL("Spacefill (vdW)"),
     STICKS("Sticks"),
-    BACKBONE("Backbone Trace")
+    BACKBONE("Backbone Trace"),
+    WIREFRAME("Wireframe")
 }
 
 enum class ColorScheme(val displayName: String) {
     CPK("Element (CPK)"),
+    RAINBOW("Rainbow (N→C)"),
     SECONDARY_STRUCTURE("Secondary Struct"),
     CHAIN("By Chain"),
     BFACTOR("B-Factor Heat"),
     RESIDUE("Residue Type")
+}
+
+enum class BackgroundTheme(val displayName: String, val r: Float, val g: Float, val b: Float, val isDark: Boolean) {
+    DARK_SLATE("Dark Slate", 0.043f, 0.059f, 0.098f, true),
+    DEEP_BLACK("Deep Black", 0.0f, 0.0f, 0.0f, true),
+    NAVY("Navy Blueprint", 0.039f, 0.098f, 0.184f, true),
+    WHITE("Publication Light", 0.965f, 0.973f, 0.980f, false)
 }

@@ -46,4 +46,18 @@ class PdbParserTest {
         assertEquals(2, mol.totalBonds)
         assertEquals("C2N", mol.formula)
     }
+
+    @Test
+    fun testRainbowSequenceRange() {
+        val pdb = """
+            ATOM      1  CA  MET A   1       0.000   0.000   0.000  1.00 15.00           C
+            ATOM      2  CA  ALA A  10       1.000   1.000   1.000  1.00 15.00           C
+            ATOM      3  CA  GLY A  46       2.000   2.000   2.000  1.00 15.00           C
+            END
+        """.trimIndent()
+
+        val mol = PdbParser.parse(pdb, "POLY")
+        assertEquals(1, mol.minResSeq)
+        assertEquals(46, mol.maxResSeq)
+    }
 }
