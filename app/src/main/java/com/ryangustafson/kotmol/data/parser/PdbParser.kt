@@ -11,9 +11,13 @@ import kotlin.math.sqrt
 
 object PdbParser {
 
+    private data class SecStructRange(val chain: String, val start: Int, val end: Int)
+
     fun parse(content: String, defaultId: String = "Structure"): Molecule {
         val atoms = mutableListOf<Atom>()
         val explicitBonds = mutableListOf<Pair<Int, Int>>()
+        val helices = mutableListOf<SecStructRange>()
+        val sheets = mutableListOf<SecStructRange>()
         var title = defaultId
         val chainResidueSet = mutableMapOf<String, MutableSet<Int>>()
         val serialToIndex = mutableMapOf<Int, Int>()
@@ -26,6 +30,26 @@ object PdbParser {
                 } else if (title.length < 100) {
                     title += " $t"
                 }
+            } else if (line.startsWith("HELIX ")) {
+                try {
+                    // HELIX rec: chain 19/20, start 22..25, end 34..37
+                    val chain = if (line.length >= 20) line.substring(19, 20).trim() else "A"
+                    val startSeq = if (line.length >= 25) line.substring(21, 25).trim().toIntOrNull() ?: 0 else 0
+                    val endSeq = if (line.length >= 37) line.substring(33, 37).trim().toIntOrNull() ?: 0 else 0
+                    if (startSeq > 0 && endSeq >= startSeq) {
+                        helices.add(SecStructRange(chain.ifEmpty { "A" }, startSeq, endSeq))
+                    }
+                } catch (_: Exception) {}
+            } else if (line.startsWith("SHEET ")) {
+                try {
+                    // SHEET rec: chain 22, start 23..26, end 34..37
+                    val chain = if (line.length >= 22) line.substring(21, 22).trim() else "A"
+                    val startSeq = if (line.length >= 26) line.substring(22, 26).trim().toIntOrNull() ?: 0 else 0
+                    val endSeq = if (line.length >= 37) line.substring(33, 37).trim().toIntOrNull() ?: 0 else 0
+                    if (startSeq > 0 && endSeq >= startSeq) {
+                        sheets.add(SecStructRange(chain.ifEmpty { "A" }, startSeq, endSeq))
+                    }
+                } catch (_: Exception) {}
             } else if (line.startsWith("ATOM  ") || line.startsWith("HETATM")) {
                 val isHetero = line.startsWith("HETATM")
                 try {
@@ -49,9 +73,11 @@ object PdbParser {
                     val elementSym = if (sym.isNotEmpty()) {
                         sym
                     } else {
-                        // Infer from atom name (e.g. CA -> C, FE -> FE, HD1 -> H)
                         extractElementFromAtomName(name)
                     }
+
+                    val inHelix = helices.any { it.chain == chainId && resSeq in it.start..it.end }
+                    val inSheet = sheets.any { it.chain == chainId && resSeq in it.start..it.end }
 
                     val element = Element.fromSymbol(elementSym)
                     val atom = Atom(
@@ -66,15 +92,15 @@ object PdbParser {
                         z = z,
                         occupancy = occ,
                         tempFactor = bFactor,
-                        isHetero = isHetero
+                        isHetero = isHetero,
+                        isHelix = inHelix,
+                        isSheet = inSheet
                     )
                     serialToIndex[serial] = atoms.size
                     atoms.add(atom)
 
                     chainResidueSet.getOrPut(chainId) { mutableSetOf() }.add(resSeq)
-                } catch (_: Exception) {
-                    // skip malformed atom lines
-                }
+                } catch (_: Exception) {}
             } else if (line.startsWith("CONECT")) {
                 try {
                     val parts = line.split("\\s+".toRegex()).filter { it.isNotEmpty() }
@@ -97,7 +123,7 @@ object PdbParser {
             return Molecule.EMPTY.copy(id = defaultId, title = "Empty Molecule")
         }
 
-        // Calculate center of mass / geometric center
+        // Geometric Center
         var sumX = 0.0
         var sumY = 0.0
         var sumZ = 0.0
@@ -110,12 +136,12 @@ object PdbParser {
         val cy = (sumY / atoms.size).toFloat()
         val cz = (sumZ / atoms.size).toFloat()
 
-        // Center atoms at origin for smooth 3D orbiting
+        // Center atoms at origin
         val centeredAtoms = atoms.map {
             it.copy(x = it.x - cx, y = it.y - cy, z = it.z - cz)
         }
 
-        // Calculate bounding extent
+        // Bounding Extent
         var maxDistSq = 0f
         for (a in centeredAtoms) {
             val dSq = a.x * a.x + a.y * a.y + a.z * a.z
@@ -126,13 +152,13 @@ object PdbParser {
         // Generate Covalent Bonds
         val bonds = computeBonds(centeredAtoms, explicitBonds, serialToIndex)
 
-        // Build Chain list
+        // Chains
         val chains = chainResidueSet.map { (cid, residues) ->
             val atomCount = centeredAtoms.count { it.chainId == cid }
             Chain(id = cid, atomCount = atomCount, residueCount = residues.size)
         }.sortedBy { it.id }
 
-        // Formula & Molecular Weight
+        // Chemical Formula & Mass
         val counts = mutableMapOf<String, Int>()
         var mw = 0f
         for (a in centeredAtoms) {
@@ -140,7 +166,6 @@ object PdbParser {
             mw += a.element.mass
         }
         val formula = buildString {
-            // Standard Hill system: C, H, then alphabetical
             val c = counts["C"]
             if (c != null) append("C").append(if (c > 1) c else "")
             val h = counts["H"]
@@ -191,7 +216,6 @@ object PdbParser {
             }
         }
 
-        // Add explicit CONECT bonds first
         for ((s1, s2) in explicitBonds) {
             val i1 = serialToIndex[s1]
             val i2 = serialToIndex[s2]
@@ -200,11 +224,9 @@ object PdbParser {
             }
         }
 
-        // If structure has fewer than 8,000 atoms, compute covalent bonds with spatial grid
         val maxAtomsForBondDetection = 8000
         val count = min(atoms.size, maxAtomsForBondDetection)
-
-        val cellSize = 2.4f // Max covalent bond is ~2.1 Angstroms
+        val cellSize = 2.4f
         val grid = mutableMapOf<Long, MutableList<Int>>()
 
         fun cellKey(x: Float, y: Float, z: Float): Long {
@@ -218,7 +240,7 @@ object PdbParser {
 
         for (i in 0 until count) {
             val a = atoms[i]
-            if (a.isWater) continue // Don't compute bonds inside or between waters
+            if (a.isWater) continue
             val key = cellKey(a.x, a.y, a.z)
             grid.getOrPut(key) { mutableListOf() }.add(i)
         }
@@ -247,8 +269,7 @@ object PdbParser {
                             val dzVal = a1.z - a2.z
                             val distSq = dxVal * dxVal + dyVal * dyVal + dzVal * dzVal
 
-                            // Skip if too close (clashes) or too far
-                            if (distSq < 0.25f) continue // < 0.5 A
+                            if (distSq < 0.25f) continue
 
                             val maxDist = a1.element.covRadius + a2.element.covRadius + 0.45f
                             if (distSq <= maxDist * maxDist) {

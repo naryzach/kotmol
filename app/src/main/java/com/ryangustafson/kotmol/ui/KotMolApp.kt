@@ -7,6 +7,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,14 +23,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.FilterAlt
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -43,7 +43,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,7 +65,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.ryangustafson.kotmol.data.model.ColorScheme
-import com.ryangustafson.kotmol.data.model.Molecule
 import com.ryangustafson.kotmol.data.model.Representation
 import com.ryangustafson.kotmol.data.sample.SampleMolecules
 import com.ryangustafson.kotmol.ui.gl.MolecularSurfaceView
@@ -94,13 +92,12 @@ fun KotMolApp(viewModel: KotMolViewModel) {
     var showFetchDialog by remember { mutableStateOf(false) }
     var showSampleMenu by remember { mutableStateOf(false) }
     var pdbQueryInput by remember { mutableStateOf("") }
+    var isBottomMenuExpanded by remember { mutableStateOf(true) }
 
-    // Load initial sample (Crambin 1CRN) on first composition
     LaunchedEffect(Unit) {
         viewModel.loadSample(context, 0)
     }
 
-    // Update 3D Surface View when state changes
     LaunchedEffect(molecule, representation, colorScheme, filterWaters) {
         surfaceViewRef?.let { view ->
             view.renderer.setMolecule(molecule)
@@ -130,7 +127,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
             modifier = Modifier.fillMaxSize()
         )
 
-        // --- 2. Floating Top Bar (OxideMol Style) ---
+        // --- 2. Floating Top Bar ---
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -178,7 +175,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                 }
             }
 
-            // Quick Actions: Sample Dropdown, RCSB Fetch, Reset View
+            // Quick Actions
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -187,7 +184,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                     .border(1.dp, Slate700, RoundedCornerShape(12.dp))
                     .padding(4.dp)
             ) {
-                // Sample Picker Button
+                // Sample Picker
                 Box {
                     IconButton(
                         onClick = { showSampleMenu = true },
@@ -231,7 +228,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                     }
                 }
 
-                // RCSB Fetch Button
+                // RCSB Fetch
                 IconButton(
                     onClick = { showFetchDialog = true },
                     modifier = Modifier.size(36.dp)
@@ -244,7 +241,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                     )
                 }
 
-                // Reset Camera Button
+                // Reset Camera
                 IconButton(
                     onClick = {
                         surfaceViewRef?.renderer?.resetCamera()
@@ -262,7 +259,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
             }
         }
 
-        // --- 3. Floating Bottom HUD / Inspector ---
+        // --- 3. Collapsible Bottom HUD ---
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -270,151 +267,242 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                 .navigationBarsPadding()
                 .padding(12.dp)
         ) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = Slate900.copy(alpha = 0.90f),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Slate700)
+            AnimatedVisibility(
+                visible = isBottomMenuExpanded,
+                enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = Slate900.copy(alpha = 0.92f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Slate700)
                 ) {
-                    // Structure Title
-                    Text(
-                        text = molecule.title,
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // Metrics Chips Row
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Column(
+                        modifier = Modifier.padding(14.dp)
                     ) {
-                        MetricPill(label = "Atoms", value = "${molecule.totalAtoms}")
-                        MetricPill(label = "Bonds", value = "${molecule.totalBonds}")
-                        MetricPill(label = "Chains", value = "${molecule.totalChains}")
-                        if (molecule.formula.isNotEmpty()) {
-                            MetricPill(label = "Formula", value = molecule.formula)
-                        }
-                        if (molecule.molecularWeight > 0) {
-                            MetricPill(label = "MW", value = "${molecule.molecularWeight.toInt()} Da")
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Representation Selector
-                    Text(
-                        text = "REPRESENTATION",
-                        color = Slate400,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Representation.entries.forEach { rep ->
-                            FilterChip(
-                                selected = representation == rep,
-                                onClick = { viewModel.setRepresentation(rep) },
-                                label = { Text(rep.displayName, fontSize = 12.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Cyan500.copy(alpha = 0.25f),
-                                    selectedLabelColor = Cyan400,
-                                    containerColor = Slate800,
-                                    labelColor = Slate400
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = representation == rep,
-                                    borderColor = if (representation == rep) Cyan400 else Slate700
-                                )
+                        // Title row with Collapse Button
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = molecule.title,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
+
+                            // Collapse Button
+                            IconButton(
+                                onClick = { isBottomMenuExpanded = false },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "Hide Bottom Menu",
+                                    tint = Slate400,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
-                    }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
-                    // Color Palette Selector & Water Stripper
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+                        // Metrics Chips Row
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            MetricPill(label = "Atoms", value = "${molecule.totalAtoms}")
+                            MetricPill(label = "Bonds", value = "${molecule.totalBonds}")
+                            MetricPill(label = "Chains", value = "${molecule.totalChains}")
+                            if (molecule.formula.isNotEmpty()) {
+                                MetricPill(label = "Formula", value = molecule.formula)
+                            }
+                            if (molecule.molecularWeight > 0) {
+                                MetricPill(label = "MW", value = "${molecule.molecularWeight.toInt()} Da")
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Representation Selector
                         Text(
-                            text = "COLOR SCHEME",
+                            text = "REPRESENTATION",
                             color = Slate400,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp
                         )
-
-                        // Water Filter Toggle
+                        Spacer(modifier = Modifier.height(4.dp))
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (filterWaters) Cyan500.copy(alpha = 0.2f) else Slate800)
-                                .border(1.dp, if (filterWaters) Cyan400 else Slate700, RoundedCornerShape(8.dp))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            TextButton(
-                                onClick = { viewModel.toggleFilterWaters() },
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-                                modifier = Modifier.height(24.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.WaterDrop,
-                                    contentDescription = "Strip Waters",
-                                    tint = if (filterWaters) Cyan400 else Slate400,
-                                    modifier = Modifier.size(14.dp)
+                            Representation.entries.forEach { rep ->
+                                FilterChip(
+                                    selected = representation == rep,
+                                    onClick = { viewModel.setRepresentation(rep) },
+                                    label = { Text(rep.displayName, fontSize = 12.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = Cyan500.copy(alpha = 0.25f),
+                                        selectedLabelColor = Cyan400,
+                                        containerColor = Slate800,
+                                        labelColor = Slate400
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = representation == rep,
+                                        borderColor = if (representation == rep) Cyan400 else Slate700
+                                    )
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = if (filterWaters) "Waters Hidden" else "Strip Waters",
-                                    fontSize = 11.sp,
-                                    color = if (filterWaters) Cyan400 else Slate400
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        // Color Palette Selector & Water Stripper
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "COLOR SCHEME",
+                                color = Slate400,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+
+                            // Water Filter Toggle
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (filterWaters) Cyan500.copy(alpha = 0.2f) else Slate800)
+                                    .border(1.dp, if (filterWaters) Cyan400 else Slate700, RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                TextButton(
+                                    onClick = { viewModel.toggleFilterWaters() },
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                                    modifier = Modifier.height(24.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.WaterDrop,
+                                        contentDescription = "Strip Waters",
+                                        tint = if (filterWaters) Cyan400 else Slate400,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = if (filterWaters) "Waters Hidden" else "Strip Waters",
+                                        fontSize = 11.sp,
+                                        color = if (filterWaters) Cyan400 else Slate400
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ColorScheme.entries.forEach { scheme ->
+                                FilterChip(
+                                    selected = colorScheme == scheme,
+                                    onClick = { viewModel.setColorScheme(scheme) },
+                                    label = { Text(scheme.displayName, fontSize = 12.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = Violet500.copy(alpha = 0.25f),
+                                        selectedLabelColor = Color(0xFFC084FC),
+                                        containerColor = Slate800,
+                                        labelColor = Slate400
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = colorScheme == scheme,
+                                        borderColor = if (colorScheme == scheme) Color(0xFFC084FC) else Slate700
+                                    )
                                 )
                             }
                         }
                     }
+                }
+            }
 
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
+            // Compact Floating Pill when bottom menu is collapsed
+            AnimatedVisibility(
+                visible = !isBottomMenuExpanded,
+                enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
+                exit = fadeOut() + slideOutVertically(targetOffsetY = { it })
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .clickable { isBottomMenuExpanded = true },
+                        shape = RoundedCornerShape(24.dp),
+                        color = Slate900.copy(alpha = 0.88f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Slate700)
                     ) {
-                        ColorScheme.entries.forEach { scheme ->
-                            FilterChip(
-                                selected = colorScheme == scheme,
-                                onClick = { viewModel.setColorScheme(scheme) },
-                                label = { Text(scheme.displayName, fontSize = 12.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Violet500.copy(alpha = 0.25f),
-                                    selectedLabelColor = Color(0xFFC084FC),
-                                    containerColor = Slate800,
-                                    labelColor = Slate400
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = colorScheme == scheme,
-                                    borderColor = if (colorScheme == scheme) Color(0xFFC084FC) else Slate700
-                                )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = "⬢ ${molecule.id}",
+                                color = Cyan400,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "•",
+                                color = Slate400,
+                                fontSize = 12.sp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${molecule.totalAtoms} atoms",
+                                color = Color.White,
+                                fontSize = 12.sp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "•",
+                                color = Slate400,
+                                fontSize = 12.sp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = representation.displayName,
+                                color = Slate400,
+                                fontSize = 12.sp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowUp,
+                                contentDescription = "Expand Menu",
+                                tint = Cyan400,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -452,7 +540,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
             }
         }
 
-        // --- 5. Status Banner / Feedback ---
+        // --- 5. Status Banner ---
         statusMessage?.let { msg ->
             if (!isLoading) {
                 Box(

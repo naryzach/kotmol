@@ -12,7 +12,9 @@ data class Atom(
     val z: Float,
     val occupancy: Float = 1.0f,
     val tempFactor: Float = 0.0f,
-    val isHetero: Boolean = false
+    val isHetero: Boolean = false,
+    val isHelix: Boolean = false,
+    val isSheet: Boolean = false
 ) {
     val isWater: Boolean get() = resName.equals("HOH", ignoreCase = true) || resName.equals("WAT", ignoreCase = true)
     val isBackbone: Boolean get() = name in listOf("CA", "N", "C", "O")
@@ -87,7 +89,8 @@ enum class Representation(val displayName: String) {
 
 enum class ColorScheme(val displayName: String) {
     CPK("Element (CPK)"),
+    SECONDARY_STRUCTURE("Secondary Struct"),
     CHAIN("By Chain"),
-    BFACTOR("B-Factor (Temp)"),
+    BFACTOR("B-Factor Heat"),
     RESIDUE("Residue Type")
 }
