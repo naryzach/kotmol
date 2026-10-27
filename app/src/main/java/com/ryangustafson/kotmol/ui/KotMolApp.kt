@@ -246,6 +246,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                     }
                     view.onAtomFocusedListener = { atom ->
                         focusedAtom = atom
+                        isTopBarActionsExpanded = false
                     }
                     view.renderer.onLabelsUpdated = { labels ->
                         screenLabels = labels
@@ -523,7 +524,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 56.dp, start = 14.dp, end = 14.dp)
+                .padding(top = 56.dp, start = 14.dp, end = 60.dp)
         ) {
             focusedAtom?.let { atom ->
                 Surface(
