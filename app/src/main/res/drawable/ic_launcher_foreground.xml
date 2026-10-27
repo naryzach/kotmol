@@ -4,20 +4,46 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- microphone capsule -->
+    <!-- Covalent Bonds (Hexagonal Ring & Central Bonds) -->
     <path
-        android:fillColor="#FF6B5E"
-        android:pathData="M54,30 a8,8 0 0 1 8,8 v14 a8,8 0 0 1 -16,0 v-14 a8,8 0 0 1 8,-8 z" />
-    <!-- stand arc and foot -->
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="3.2"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="3.6"
         android:strokeLineCap="round"
-        android:pathData="M42,50 a12,12 0 0 0 24,0 M54,62 v10 M46,72 h16" />
-    <!-- sound waves -->
+        android:strokeLineJoin="round"
+        android:pathData="M54,28 L76,41 L76,67 L54,80 L32,67 L32,41 Z M54,28 L54,54 M76,67 L54,54 M32,67 L54,54" />
+
+    <!-- Center Atom (Cyan) -->
     <path
-        android:strokeColor="#7FD6C8"
-        android:strokeWidth="2.6"
-        android:strokeLineCap="round"
-        android:pathData="M33,42 v14 M27,46 v6 M75,42 v14 M81,46 v6" />
+        android:fillColor="#06B6D4"
+        android:pathData="M54,47 a7,7 0 1,0 0.001,0 Z" />
+
+    <!-- Top Atom: Oxygen (Red) -->
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M54,22 a6,6 0 1,0 0.001,0 Z" />
+
+    <!-- Top Right Atom: Nitrogen (Blue) -->
+    <path
+        android:fillColor="#3B82F6"
+        android:pathData="M76,35 a6,6 0 1,0 0.001,0 Z" />
+
+    <!-- Bottom Right Atom: Carbon (Slate) -->
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M76,61 a6,6 0 1,0 0.001,0 Z" />
+
+    <!-- Bottom Atom: Sulfur (Yellow) -->
+    <path
+        android:fillColor="#EAB308"
+        android:pathData="M54,74 a6,6 0 1,0 0.001,0 Z" />
+
+    <!-- Bottom Left Atom: Carbon (Slate) -->
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M32,61 a6,6 0 1,0 0.001,0 Z" />
+
+    <!-- Top Left Atom: Violet -->
+    <path
+        android:fillColor="#8B5CF6"
+        android:pathData="M32,35 a6,6 0 1,0 0.001,0 Z" />
 </vector>
