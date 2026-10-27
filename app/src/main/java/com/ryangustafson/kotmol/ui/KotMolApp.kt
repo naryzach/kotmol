@@ -521,9 +521,6 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                 }
             }
         }
-                }
-            }
-        }
 
         // --- 4. Collapsible Bottom HUD with Cleaned Header & Display Accordion ---
         Column(
