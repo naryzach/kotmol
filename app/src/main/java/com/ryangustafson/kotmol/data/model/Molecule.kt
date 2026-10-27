@@ -126,9 +126,18 @@ enum class ColorScheme(val displayName: String) {
     CPK("Element (CPK)"),
     RAINBOW("Rainbow (N→C)"),
     SECONDARY_STRUCTURE("Secondary Struct"),
+    HYDROPHOBICITY("Hydrophobicity"),
     CHAIN("By Chain"),
     BFACTOR("B-Factor Heat"),
     RESIDUE("Residue Type")
+}
+
+enum class LabelMode(val displayName: String) {
+    NONE("No Labels"),
+    KEY_SITES("Key Sites (S-S)"),
+    EVERY_5("Every 5th Residue"),
+    ALL_RESIDUES("All Residues"),
+    LIGANDS("Ligands & Hetero")
 }
 
 enum class BackgroundTheme(val displayName: String, val r: Float, val g: Float, val b: Float, val isDark: Boolean) {

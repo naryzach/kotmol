@@ -46,6 +46,12 @@ class KotMolViewModel : ViewModel() {
     private val _userNotes = MutableStateFlow("")
     val userNotes: StateFlow<String> = _userNotes.asStateFlow()
 
+    private val _labelMode = MutableStateFlow(com.ryangustafson.kotmol.data.model.LabelMode.NONE)
+    val labelMode: StateFlow<com.ryangustafson.kotmol.data.model.LabelMode> = _labelMode.asStateFlow()
+
+    private val _highlightDisulfides = MutableStateFlow(true)
+    val highlightDisulfides: StateFlow<Boolean> = _highlightDisulfides.asStateFlow()
+
     private val _depthCueing = MutableStateFlow(true)
     val depthCueing: StateFlow<Boolean> = _depthCueing.asStateFlow()
 
@@ -151,6 +157,14 @@ class KotMolViewModel : ViewModel() {
 
     fun setUserNotes(notes: String) {
         _userNotes.value = notes
+    }
+
+    fun setLabelMode(mode: com.ryangustafson.kotmol.data.model.LabelMode) {
+        _labelMode.value = mode
+    }
+
+    fun toggleHighlightDisulfides() {
+        _highlightDisulfides.value = !_highlightDisulfides.value
     }
 
     fun toggleDepthCueing() {

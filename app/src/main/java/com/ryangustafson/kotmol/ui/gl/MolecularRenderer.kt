@@ -7,6 +7,7 @@ import com.ryangustafson.kotmol.data.model.Atom
 import com.ryangustafson.kotmol.data.model.BackgroundTheme
 import com.ryangustafson.kotmol.data.model.ColorScheme
 import com.ryangustafson.kotmol.data.model.Element
+import com.ryangustafson.kotmol.data.model.LabelMode
 import com.ryangustafson.kotmol.data.model.Molecule
 import com.ryangustafson.kotmol.data.model.Representation
 import java.nio.ByteBuffer
@@ -14,10 +15,18 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
+
+data class ScreenLabel(
+    val text: String,
+    val screenX: Float,
+    val screenY: Float,
+    val depth: Float,
+    val color: Triple<Float, Float, Float>,
+    val isKeySite: Boolean
+)
 
 class MolecularRenderer : GLSurfaceView.Renderer {
 
@@ -45,17 +54,21 @@ class MolecularRenderer : GLSurfaceView.Renderer {
             bgNeedsUpdate = true
         }
 
+    var labelMode: LabelMode = LabelMode.NONE
+    var onLabelsUpdated: ((List<ScreenLabel>) -> Unit)? = null
+
     private var bgNeedsUpdate = true
     private var maxHardwarePointSize = 1024.0f
 
     // Molecule and visualization settings
     private var currentMolecule: Molecule = Molecule.EMPTY
-    private var representation: Representation = Representation.BALL_AND_STICK
-    private var colorScheme: ColorScheme = ColorScheme.CPK
+    private var representation: Representation = Representation.RIBBON
+    private var colorScheme: ColorScheme = ColorScheme.SECONDARY_STRUCTURE
     private var filterWaters: Boolean = false
     private var filterHydrogens: Boolean = false
     private var filterLigands: Boolean = false
     private var filterSideChains: Boolean = false
+    private var highlightDisulfides: Boolean = true
 
     // OpenGL Buffers - Atoms
     private var atomVertexBuffer: FloatBuffer? = null
@@ -68,7 +81,7 @@ class MolecularRenderer : GLSurfaceView.Renderer {
     private var bondColorBuffer: FloatBuffer? = null
     private var bondVertexCount = 0
 
-    // OpenGL Buffers - Ribbon
+    // OpenGL Buffers - 3D Ribbon Mesh
     private var ribbonVertexBuffer: FloatBuffer? = null
     private var ribbonNormalBuffer: FloatBuffer? = null
     private var ribbonColorBuffer: FloatBuffer? = null
@@ -118,9 +131,11 @@ class MolecularRenderer : GLSurfaceView.Renderer {
     private var dataNeedsRebuild = false
 
     fun setMolecule(mol: Molecule) {
-        currentMolecule = mol
-        resetCamera()
-        dataNeedsRebuild = true
+        if (currentMolecule.id != mol.id || currentMolecule.totalAtoms != mol.totalAtoms) {
+            currentMolecule = mol
+            resetCamera()
+            dataNeedsRebuild = true
+        }
     }
 
     fun setRepresentation(rep: Representation) {
@@ -161,6 +176,13 @@ class MolecularRenderer : GLSurfaceView.Renderer {
     fun setFilterSideChains(filter: Boolean) {
         if (filterSideChains != filter) {
             filterSideChains = filter
+            dataNeedsRebuild = true
+        }
+    }
+
+    fun setHighlightDisulfides(highlight: Boolean) {
+        if (highlightDisulfides != highlight) {
+            highlightDisulfides = highlight
             dataNeedsRebuild = true
         }
     }
@@ -253,7 +275,7 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         val fogFar = (cameraDistance + currentMolecule.maxExtent * zoom * 1.5f).coerceAtLeast(fogNear + 5.0f)
         val fogEnabledVal = if (depthCueing) 1.0f else 0.0f
 
-        // 1. Draw 3D Ribbon (if Ribbon representation)
+        // 1. Draw 3D Smooth Continuous Ribbon
         if (representation == Representation.RIBBON && ribbonVertexCount > 0) {
             GLES20.glUseProgram(ribbonProgram)
             GLES20.glUniformMatrix4fv(uRibbonMvpLoc, 1, false, mvpMatrix, 0)
@@ -304,7 +326,7 @@ class MolecularRenderer : GLSurfaceView.Renderer {
                 Representation.STICKS -> (5.5f * zoom).coerceIn(1.2f, 22.0f)
                 Representation.BACKBONE -> (4.5f * zoom).coerceIn(1.0f, 18.0f)
                 Representation.WIREFRAME -> 2.2f
-                Representation.RIBBON -> (3.5f * zoom).coerceIn(1.0f, 14.0f) // sidechain sticks
+                Representation.RIBBON -> (3.5f * zoom).coerceIn(1.0f, 14.0f)
                 else -> (3.2f * zoom).coerceIn(0.6f, 14.0f)
             }
             GLES20.glLineWidth(lineWidth)
@@ -346,6 +368,67 @@ class MolecularRenderer : GLSurfaceView.Renderer {
             GLES20.glDisableVertexAttribArray(aSphereColorLoc)
             GLES20.glDisableVertexAttribArray(aSphereRadiusLoc)
         }
+
+        // 4. Update Projected 3D Labels
+        updateScreenLabels()
+    }
+
+    private fun updateScreenLabels() {
+        if (labelMode == LabelMode.NONE || viewportWidth <= 0 || viewportHeight <= 0) {
+            onLabelsUpdated?.invoke(emptyList())
+            return
+        }
+
+        val candidates: List<Atom> = when (labelMode) {
+            LabelMode.NONE -> emptyList()
+            LabelMode.KEY_SITES -> {
+                val cysSeqs = currentMolecule.disulfideBonds.flatMap { listOf(it.cys1Seq, it.cys2Seq) }.toSet()
+                currentMolecule.atoms.filter { it.isAlphaCarbon && it.resSeq in cysSeqs }
+            }
+            LabelMode.EVERY_5 -> {
+                currentMolecule.atoms.filter { it.isAlphaCarbon && (it.resSeq % 5 == 0 || it.resSeq == 1) }
+            }
+            LabelMode.ALL_RESIDUES -> {
+                currentMolecule.atoms.filter { it.isAlphaCarbon }
+            }
+            LabelMode.LIGANDS -> {
+                currentMolecule.atoms.filter { it.isHetero && !it.isWater }
+            }
+        }
+
+        val inVec = FloatArray(4)
+        val outVec = FloatArray(4)
+        val labels = mutableListOf<ScreenLabel>()
+
+        for (a in candidates) {
+            inVec[0] = a.x; inVec[1] = a.y; inVec[2] = a.z; inVec[3] = 1.0f
+            Matrix.multiplyMV(outVec, 0, mvpMatrix, 0, inVec, 0)
+            val w = outVec[3]
+            if (w > 0.1f) {
+                val ndcX = outVec[0] / w
+                val ndcY = outVec[1] / w
+                val ndcZ = outVec[2] / w
+                if (ndcX in -1.15f..1.15f && ndcY in -1.15f..1.15f && ndcZ < 1.0f) {
+                    val sx = (ndcX + 1.0f) * 0.5f * viewportWidth
+                    val sy = (1.0f - ndcY) * 0.5f * viewportHeight
+                    val text = when (labelMode) {
+                        LabelMode.LIGANDS -> "${a.resName} ${a.name}"
+                        else -> "${a.resName} ${a.resSeq}"
+                    }
+                    labels.add(
+                        ScreenLabel(
+                            text = text,
+                            screenX = sx,
+                            screenY = sy,
+                            depth = ndcZ,
+                            color = calculateAtomColor(a),
+                            isKeySite = a.resName.equals("CYS", ignoreCase = true)
+                        )
+                    )
+                }
+            }
+        }
+        onLabelsUpdated?.invoke(labels)
     }
 
     private fun rebuildBuffers() {
@@ -415,7 +498,7 @@ class MolecularRenderer : GLSurfaceView.Renderer {
             atomRadiusBuffer = null
         }
 
-        // Build Ribbon Mesh if RIBBON representation
+        // Build 3D Ribbon Mesh
         if (representation == Representation.RIBBON) {
             buildRibbonMesh(visibleAtoms)
         } else {
@@ -442,12 +525,10 @@ class MolecularRenderer : GLSurfaceView.Renderer {
                 }
             }
         } else if (representation == Representation.RIBBON) {
-            // In ribbon mode: draw only sidechain bonds if sidechains are enabled
             if (!filterSideChains) {
                 for (bond in currentMolecule.bonds) {
                     val a1 = rawAtoms[bond.atom1Index]
                     val a2 = rawAtoms[bond.atom2Index]
-                    // If either atom is a sidechain or connects to alpha carbon
                     if (a1.isSideChain || a2.isSideChain) {
                         val i1 = indexRemap[bond.atom1Index]
                         val i2 = indexRemap[bond.atom2Index]
@@ -467,13 +548,36 @@ class MolecularRenderer : GLSurfaceView.Renderer {
             }
         }
 
-        bondVertexCount = visibleBonds.size * 4
+        // Disulfide bonds highlighting
+        val disulfidePairs = mutableListOf<Pair<Int, Int>>()
+        if (highlightDisulfides) {
+            val cysSg = visibleAtoms.mapIndexedNotNull { idx, a ->
+                if (a.resName.equals("CYS", ignoreCase = true) && a.name == "SG") idx to a else null
+            }
+            for (i in 0 until cysSg.size) {
+                for (j in i + 1 until cysSg.size) {
+                    val (idx1, a1) = cysSg[i]
+                    val (idx2, a2) = cysSg[j]
+                    val dx = a1.x - a2.x
+                    val dy = a1.y - a2.y
+                    val dz = a1.z - a2.z
+                    val dist = sqrt(dx * dx + dy * dy + dz * dz)
+                    if (dist in 1.8f..2.5f) {
+                        disulfidePairs.add(idx1 to idx2)
+                    }
+                }
+            }
+        }
+
+        val totalBonds = visibleBonds.size + disulfidePairs.size
+        bondVertexCount = totalBonds * 4
         if (bondVertexCount > 0) {
             val bPosBytes = ByteBuffer.allocateDirect(bondVertexCount * 3 * 4).order(ByteOrder.nativeOrder())
             val bColBytes = ByteBuffer.allocateDirect(bondVertexCount * 4 * 4).order(ByteOrder.nativeOrder())
             val bPosBuf = bPosBytes.asFloatBuffer()
             val bColBuf = bColBytes.asFloatBuffer()
 
+            // Regular bonds
             for ((i1, i2) in visibleBonds) {
                 val a1 = visibleAtoms[i1]
                 val a2 = visibleAtoms[i2]
@@ -497,6 +601,29 @@ class MolecularRenderer : GLSurfaceView.Renderer {
                 bColBuf.put(r2); bColBuf.put(g2); bColBuf.put(b2); bColBuf.put(1.0f)
             }
 
+            // Disulfide bridge highlighted lines (Bright Gold/Yellow)
+            for ((i1, i2) in disulfidePairs) {
+                val a1 = visibleAtoms[i1]
+                val a2 = visibleAtoms[i2]
+                val midX = (a1.x + a2.x) * 0.5f
+                val midY = (a1.y + a2.y) * 0.5f
+                val midZ = (a1.z + a2.z) * 0.5f
+
+                val goldR = 0.98f; val goldG = 0.82f; val goldB = 0.12f
+
+                bPosBuf.put(a1.x); bPosBuf.put(a1.y); bPosBuf.put(a1.z)
+                bColBuf.put(goldR); bColBuf.put(goldG); bColBuf.put(goldB); bColBuf.put(1.0f)
+
+                bPosBuf.put(midX); bPosBuf.put(midY); bPosBuf.put(midZ)
+                bColBuf.put(goldR); bColBuf.put(goldG); bColBuf.put(goldB); bColBuf.put(1.0f)
+
+                bPosBuf.put(midX); bPosBuf.put(midY); bPosBuf.put(midZ)
+                bColBuf.put(goldR); bColBuf.put(goldG); bColBuf.put(goldB); bColBuf.put(1.0f)
+
+                bPosBuf.put(a2.x); bPosBuf.put(a2.y); bPosBuf.put(a2.z)
+                bColBuf.put(goldR); bColBuf.put(goldG); bColBuf.put(goldB); bColBuf.put(1.0f)
+            }
+
             bondVertexBuffer = bPosBuf
             bondColorBuffer = bColBuf
         } else {
@@ -505,6 +632,10 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         }
     }
 
+    /**
+     * Builds a continuous 3D Ribbon model with Rotation-Minimizing Parallel Transport Frame (RMF).
+     * Eliminates segmented twisting and sudden normal flips.
+     */
     private fun buildRibbonMesh(visibleAtoms: List<Atom>) {
         val caAtoms = visibleAtoms.filter { it.isAlphaCarbon }
         if (caAtoms.size < 2) {
@@ -520,7 +651,7 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         for ((_, chainAtoms) in chainGroups) {
             if (chainAtoms.size < 2) continue
 
-            // Filter into continuous segments
+            // Split into continuous peptide chains
             val segments = mutableListOf<List<Atom>>()
             var currentSeg = mutableListOf(chainAtoms[0])
 
@@ -540,15 +671,13 @@ class MolecularRenderer : GLSurfaceView.Renderer {
             }
             if (currentSeg.size >= 2) segments.add(currentSeg)
 
-            // Generate Catmull-Rom Ribbon Spline for each segment
             for (seg in segments) {
                 val n = seg.size
-                val stepsPerResidue = 3
+                val stepsPerResidue = 5
 
-                var prevLeft: FloatArray? = null
-                var prevRight: FloatArray? = null
-                var prevNorm: FloatArray? = null
-                var prevCol: Triple<Float, Float, Float>? = null
+                // 1. Generate full smooth spine points & tangents along the chain
+                val spinePoints = mutableListOf<FloatArray>()
+                val spineAtoms = mutableListOf<Atom>()
 
                 for (i in 0 until n - 1) {
                     val p0 = seg[max(0, i - 1)]
@@ -556,76 +685,140 @@ class MolecularRenderer : GLSurfaceView.Renderer {
                     val p2 = seg[i + 1]
                     val p3 = seg[min(n - 1, i + 2)]
 
-                    val width = when {
-                        p1.isHelix -> 2.2f
-                        p1.isSheet -> 1.9f
-                        else -> 0.75f
-                    }
-                    val halfW = width * 0.5f
-                    val col = calculateAtomColor(p1)
-
-                    for (s in 0..stepsPerResidue) {
+                    val count = if (i == n - 2) stepsPerResidue else stepsPerResidue - 1
+                    for (s in 0..count) {
                         val t = s.toFloat() / stepsPerResidue
-                        // Catmull-Rom position
                         val qx = catmullRom(p0.x, p1.x, p2.x, p3.x, t)
                         val qy = catmullRom(p0.y, p1.y, p2.y, p3.y, t)
                         val qz = catmullRom(p0.z, p1.z, p2.z, p3.z, t)
-
-                        // Tangent
-                        val tNext = min(1.0f, t + 0.05f)
-                        val tx = catmullRom(p0.x, p1.x, p2.x, p3.x, tNext) - qx
-                        val ty = catmullRom(p0.y, p1.y, p2.y, p3.y, tNext) - qy
-                        val tz = catmullRom(p0.z, p1.z, p2.z, p3.z, tNext) - qz
-                        val tLen = sqrt(tx * tx + ty * ty + tz * tz).coerceAtLeast(0.001f)
-                        val tanX = tx / tLen
-                        val tanY = ty / tLen
-                        val tanZ = tz / tLen
-
-                        // Reference Up vector
-                        val upX = if (abs(tanY) < 0.9f) 0.0f else 1.0f
-                        val upY = if (abs(tanY) < 0.9f) 1.0f else 0.0f
-                        val upZ = 0.0f
-
-                        // Binormal = Tangent x Up
-                        var bx = tanY * upZ - tanZ * upY
-                        var by = tanZ * upX - tanX * upZ
-                        var bz = tanX * upY - tanY * upX
-                        val bLen = sqrt(bx * bx + by * by + bz * bz).coerceAtLeast(0.001f)
-                        bx /= bLen; by /= bLen; bz /= bLen
-
-                        // Normal = Binormal x Tangent
-                        var nx = by * tanZ - bz * tanY
-                        var ny = bz * tanX - bx * tanZ
-                        var nz = bx * tanY - by * tanX
-                        val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.001f)
-                        nx /= nLen; ny /= nLen; nz /= nLen
-
-                        val curLeft = floatArrayOf(qx - bx * halfW, qy - by * halfW, qz - bz * halfW)
-                        val curRight = floatArrayOf(qx + bx * halfW, qy + by * halfW, qz + bz * halfW)
-                        val curNorm = floatArrayOf(nx, ny, nz)
-
-                        if (prevLeft != null && prevRight != null && prevNorm != null && prevCol != null) {
-                            // Triangle 1: prevLeft, prevRight, curLeft
-                            addTriangle(
-                                triangleVerts, triangleNorms, triangleCols,
-                                prevLeft, prevRight, curLeft,
-                                prevNorm, prevNorm, curNorm,
-                                prevCol, prevCol, col
-                            )
-                            // Triangle 2: prevRight, curRight, curLeft
-                            addTriangle(
-                                triangleVerts, triangleNorms, triangleCols,
-                                prevRight, curRight, curLeft,
-                                prevNorm, curNorm, curNorm,
-                                prevCol, col, col
-                            )
-                        }
-
-                        prevLeft = curLeft
-                        prevRight = curRight
-                        prevNorm = curNorm
-                        prevCol = col
+                        spinePoints.add(floatArrayOf(qx, qy, qz))
+                        spineAtoms.add(if (t < 0.5f) p1 else p2)
                     }
+                }
+
+                val numPoints = spinePoints.size
+                if (numPoints < 2) continue
+
+                // 2. Compute smooth tangents along the spine
+                val tangents = Array(numPoints) { FloatArray(3) }
+                for (k in 0 until numPoints) {
+                    val prev = spinePoints[max(0, k - 1)]
+                    val next = spinePoints[min(numPoints - 1, k + 1)]
+                    val tx = next[0] - prev[0]
+                    val ty = next[1] - prev[1]
+                    val tz = next[2] - prev[2]
+                    val len = sqrt(tx * tx + ty * ty + tz * tz).coerceAtLeast(0.0001f)
+                    tangents[k] = floatArrayOf(tx / len, ty / len, tz / len)
+                }
+
+                // 3. Rotation-Minimizing Parallel Transport Frame (Bishop Frame)
+                val normals = Array(numPoints) { FloatArray(3) }
+                val binormals = Array(numPoints) { FloatArray(3) }
+
+                // Initial frame at k = 0
+                val t0 = tangents[0]
+                val initUp = if (abs(t0[1]) < 0.9f) floatArrayOf(0f, 1f, 0f) else floatArrayOf(1f, 0f, 0f)
+                var bx = t0[1] * initUp[2] - t0[2] * initUp[1]
+                var by = t0[2] * initUp[0] - t0[0] * initUp[2]
+                var bz = t0[0] * initUp[1] - t0[1] * initUp[0]
+                val bLen = sqrt(bx * bx + by * by + bz * bz).coerceAtLeast(0.0001f)
+                binormals[0] = floatArrayOf(bx / bLen, by / bLen, bz / bLen)
+                normals[0] = cross(binormals[0], t0)
+
+                // Propagate along the spine using double reflection
+                for (k in 1 until numPoints) {
+                    val pPrev = spinePoints[k - 1]
+                    val pCurr = spinePoints[k]
+                    val v1x = pCurr[0] - pPrev[0]
+                    val v1y = pCurr[1] - pPrev[1]
+                    val v1z = pCurr[2] - pPrev[2]
+                    val c1 = v1x * v1x + v1y * v1y + v1z * v1z
+
+                    if (c1 > 1e-8f) {
+                        val nPrev = normals[k - 1]
+                        val tPrev = tangents[k - 1]
+                        val dot1N = 2.0f * (v1x * nPrev[0] + v1y * nPrev[1] + v1z * nPrev[2]) / c1
+                        val rLx = nPrev[0] - dot1N * v1x
+                        val rLy = nPrev[1] - dot1N * v1y
+                        val rLz = nPrev[2] - dot1N * v1z
+
+                        val dot1T = 2.0f * (v1x * tPrev[0] + v1y * tPrev[1] + v1z * tPrev[2]) / c1
+                        val tLx = tPrev[0] - dot1T * v1x
+                        val tLy = tPrev[1] - dot1T * v1y
+                        val tLz = tPrev[2] - dot1T * v1z
+
+                        val tCurr = tangents[k]
+                        val v2x = tCurr[0] - tLx
+                        val v2y = tCurr[1] - tLy
+                        val v2z = tCurr[2] - tLz
+                        val c2 = v2x * v2x + v2y * v2y + v2z * v2z
+
+                        if (c2 > 1e-8f) {
+                            val dot2 = 2.0f * (v2x * rLx + v2y * rLy + v2z * rLz) / c2
+                            val nx = rLx - dot2 * v2x
+                            val ny = rLy - dot2 * v2y
+                            val nz = rLz - dot2 * v2z
+                            val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.0001f)
+                            normals[k] = floatArrayOf(nx / nLen, ny / nLen, nz / nLen)
+                        } else {
+                            normals[k] = normals[k - 1]
+                        }
+                    } else {
+                        normals[k] = normals[k - 1]
+                    }
+                    binormals[k] = cross(tangents[k], normals[k])
+                }
+
+                // 4. Construct solid continuous 3D ribbon geometry
+                for (k in 0 until numPoints - 1) {
+                    val q1 = spinePoints[k]
+                    val q2 = spinePoints[k + 1]
+                    val b1 = binormals[k]
+                    val b2 = binormals[k + 1]
+                    val n1 = normals[k]
+                    val n2 = normals[k + 1]
+                    val a1 = spineAtoms[k]
+                    val a2 = spineAtoms[k + 1]
+
+                    val w1 = if (a1.isHelix) 2.2f else if (a1.isSheet) 1.9f else 0.75f
+                    val w2 = if (a2.isHelix) 2.2f else if (a2.isSheet) 1.9f else 0.75f
+                    val h1 = if (a1.isHelix || a1.isSheet) 0.35f else 0.75f
+                    val h2 = if (a2.isHelix || a2.isSheet) 0.35f else 0.75f
+
+                    val hw1 = w1 * 0.5f; val hh1 = h1 * 0.5f
+                    val hw2 = w2 * 0.5f; val hh2 = h2 * 0.5f
+
+                    val col1 = calculateAtomColor(a1)
+                    val col2 = calculateAtomColor(a2)
+
+                    // Quad 1: Top Ribbon Face
+                    val topL1 = floatArrayOf(q1[0] - b1[0] * hw1 + n1[0] * hh1, q1[1] - b1[1] * hw1 + n1[1] * hh1, q1[2] - b1[2] * hw1 + n1[2] * hh1)
+                    val topR1 = floatArrayOf(q1[0] + b1[0] * hw1 + n1[0] * hh1, q1[1] + b1[1] * hw1 + n1[1] * hh1, q1[2] + b1[2] * hw1 + n1[2] * hh1)
+                    val topL2 = floatArrayOf(q2[0] - b2[0] * hw2 + n2[0] * hh2, q2[1] - b2[1] * hw2 + n2[1] * hh2, q2[2] - b2[2] * hw2 + n2[2] * hh2)
+                    val topR2 = floatArrayOf(q2[0] + b2[0] * hw2 + n2[0] * hh2, q2[1] + b2[1] * hw2 + n2[1] * hh2, q2[2] + b2[2] * hw2 + n2[2] * hh2)
+
+                    addTriangle(triangleVerts, triangleNorms, triangleCols, topL1, topR1, topL2, n1, n1, n2, col1, col1, col2)
+                    addTriangle(triangleVerts, triangleNorms, triangleCols, topR1, topR2, topL2, n1, n2, n2, col1, col2, col2)
+
+                    // Quad 2: Bottom Ribbon Face
+                    val botL1 = floatArrayOf(q1[0] - b1[0] * hw1 - n1[0] * hh1, q1[1] - b1[1] * hw1 - n1[1] * hh1, q1[2] - b1[2] * hw1 - n1[2] * hh1)
+                    val botR1 = floatArrayOf(q1[0] + b1[0] * hw1 - n1[0] * hh1, q1[1] + b1[1] * hw1 - n1[1] * hh1, q1[2] + b1[2] * hw1 - n1[2] * hh1)
+                    val botL2 = floatArrayOf(q2[0] - b2[0] * hw2 - n2[0] * hh2, q2[1] - b2[1] * hw2 - n2[1] * hh2, q2[2] - b2[2] * hw2 - n2[2] * hh2)
+                    val botR2 = floatArrayOf(q2[0] + b2[0] * hw2 - n2[0] * hh2, q2[1] + b2[1] * hw2 - n2[1] * hh2, q2[2] + b2[2] * hw2 - n2[2] * hh2)
+
+                    val invN1 = floatArrayOf(-n1[0], -n1[1], -n1[2])
+                    val invN2 = floatArrayOf(-n2[0], -n2[1], -n2[2])
+                    addTriangle(triangleVerts, triangleNorms, triangleCols, botR1, botL1, botL2, invN1, invN1, invN2, col1, col1, col2)
+                    addTriangle(triangleVerts, triangleNorms, triangleCols, botR1, botL2, botR2, invN1, invN2, invN2, col1, col2, col2)
+
+                    // Sides for solid ribbon depth
+                    addTriangle(triangleVerts, triangleNorms, triangleCols, topR1, botR1, botR2, b1, b1, b2, col1, col1, col2)
+                    addTriangle(triangleVerts, triangleNorms, triangleCols, topR1, botR2, topR2, b1, b2, b2, col1, col2, col2)
+
+                    val invB1 = floatArrayOf(-b1[0], -b1[1], -b1[2])
+                    val invB2 = floatArrayOf(-b2[0], -b2[1], -b2[2])
+                    addTriangle(triangleVerts, triangleNorms, triangleCols, botL1, topL1, topL2, invB1, invB1, invB2, col1, col1, col2)
+                    addTriangle(triangleVerts, triangleNorms, triangleCols, botL1, topL2, botL2, invB1, invB2, invB2, col1, col2, col2)
                 }
             }
         }
@@ -650,6 +843,14 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         }
     }
 
+    private fun cross(a: FloatArray, b: FloatArray): FloatArray {
+        val x = a[1] * b[2] - a[2] * b[1]
+        val y = a[2] * b[0] - a[0] * b[2]
+        val z = a[0] * b[1] - a[1] * b[0]
+        val len = sqrt(x * x + y * y + z * z).coerceAtLeast(0.0001f)
+        return floatArrayOf(x / len, y / len, z / len)
+    }
+
     private fun addTriangle(
         verts: MutableList<Float>,
         norms: MutableList<Float>,
@@ -658,17 +859,14 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         n1: FloatArray, n2: FloatArray, n3: FloatArray,
         c1: Triple<Float, Float, Float>, c2: Triple<Float, Float, Float>, c3: Triple<Float, Float, Float>
     ) {
-        // Vertex 1
         verts.add(p1[0]); verts.add(p1[1]); verts.add(p1[2])
         norms.add(n1[0]); norms.add(n1[1]); norms.add(n1[2])
         cols.add(c1.first); cols.add(c1.second); cols.add(c1.third); cols.add(1.0f)
 
-        // Vertex 2
         verts.add(p2[0]); verts.add(p2[1]); verts.add(p2[2])
         norms.add(n2[0]); norms.add(n2[1]); norms.add(n2[2])
         cols.add(c2.first); cols.add(c2.second); cols.add(c2.third); cols.add(1.0f)
 
-        // Vertex 3
         verts.add(p3[0]); verts.add(p3[1]); verts.add(p3[2])
         norms.add(n3[0]); norms.add(n3[1]); norms.add(n3[2])
         cols.add(c3.first); cols.add(c3.second); cols.add(c3.third); cols.add(1.0f)
@@ -697,35 +895,19 @@ class MolecularRenderer : GLSurfaceView.Renderer {
                 when {
                     t < 0.25f -> {
                         val s = t / 0.25f
-                        Triple(
-                            0.15f * (1f - s) + 0.00f * s,
-                            0.35f * (1f - s) + 0.85f * s,
-                            0.95f
-                        )
+                        Triple(0.15f * (1f - s) + 0.00f * s, 0.35f * (1f - s) + 0.85f * s, 0.95f)
                     }
                     t < 0.50f -> {
                         val s = (t - 0.25f) / 0.25f
-                        Triple(
-                            0.00f * (1f - s) + 0.15f * s,
-                            0.85f,
-                            0.95f * (1f - s) + 0.35f * s
-                        )
+                        Triple(0.00f * (1f - s) + 0.15f * s, 0.85f, 0.95f * (1f - s) + 0.35f * s)
                     }
                     t < 0.75f -> {
                         val s = (t - 0.50f) / 0.25f
-                        Triple(
-                            0.15f * (1f - s) + 0.98f * s,
-                            0.85f * (1f - s) + 0.75f * s,
-                            0.35f * (1f - s) + 0.10f * s
-                        )
+                        Triple(0.15f * (1f - s) + 0.98f * s, 0.85f * (1f - s) + 0.75f * s, 0.35f * (1f - s) + 0.10f * s)
                     }
                     else -> {
                         val s = (t - 0.75f) / 0.25f
-                        Triple(
-                            0.98f * (1f - s) + 0.95f * s,
-                            0.75f * (1f - s) + 0.20f * s,
-                            0.10f * (1f - s) + 0.20f * s
-                        )
+                        Triple(0.98f * (1f - s) + 0.95f * s, 0.75f * (1f - s) + 0.20f * s, 0.10f * (1f - s) + 0.20f * s)
                     }
                 }
             }
@@ -737,14 +919,27 @@ class MolecularRenderer : GLSurfaceView.Renderer {
                     else -> Triple(0.078f, 0.722f, 0.651f)       // Teal Loop / Coil
                 }
             }
+            ColorScheme.HYDROPHOBICITY -> {
+                val hydrophobic = listOf("ALA", "VAL", "LEU", "ILE", "MET", "PHE", "TRP", "PRO")
+                val polar = listOf("SER", "THR", "CYS", "ASN", "GLN", "TYR")
+                val acidic = listOf("ASP", "GLU")
+                val basic = listOf("LYS", "ARG", "HIS")
+                when (a.resName.uppercase()) {
+                    in hydrophobic -> Triple(0.961f, 0.620f, 0.043f) // Amber Gold
+                    in polar -> Triple(0.12f, 0.78f, 0.70f)          // Teal
+                    in acidic -> Triple(0.957f, 0.247f, 0.369f)      // Rose Red
+                    in basic -> Triple(0.20f, 0.45f, 0.95f)          // Royal Blue
+                    else -> Triple(0.600f, 0.650f, 0.720f)
+                }
+            }
             ColorScheme.CHAIN -> {
                 val palette = listOf(
-                    Triple(0.024f, 0.714f, 0.831f), // Cyan
-                    Triple(0.545f, 0.361f, 0.965f), // Violet
-                    Triple(0.961f, 0.620f, 0.043f), // Amber
-                    Triple(0.957f, 0.247f, 0.369f), // Rose
-                    Triple(0.063f, 0.725f, 0.506f), // Emerald
-                    Triple(0.008f, 0.518f, 0.780f)  // Sky
+                    Triple(0.024f, 0.714f, 0.831f),
+                    Triple(0.545f, 0.361f, 0.965f),
+                    Triple(0.961f, 0.620f, 0.043f),
+                    Triple(0.957f, 0.247f, 0.369f),
+                    Triple(0.063f, 0.725f, 0.506f),
+                    Triple(0.008f, 0.518f, 0.780f)
                 )
                 val hash = (a.chainId.hashCode() and 0x7FFFFFFF) % palette.size
                 palette[hash]
@@ -907,7 +1102,7 @@ class MolecularRenderer : GLSurfaceView.Renderer {
                 vColor = aColor;
                 vec4 eyePos = uMV * vec4(aPosition, 1.0);
                 vEyeDist = -eyePos.z;
-                vNormal = aNormal;
+                vNormal = normalize(mat3(uMV) * aNormal);
                 gl_Position = uMVP * vec4(aPosition, 1.0);
             }
         """.trimIndent()
