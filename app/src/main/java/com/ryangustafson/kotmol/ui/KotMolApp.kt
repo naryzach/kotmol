@@ -141,6 +141,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
 
     // Dynamic 3D atom labels that track the model on screen
     var screenLabels by remember { mutableStateOf<List<ScreenLabel>>(emptyList()) }
+    var focusedAtom by remember { mutableStateOf<com.ryangustafson.kotmol.data.model.Atom?>(null) }
 
     // System File Picker (SAF)
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -242,6 +243,9 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                     view.isAutoSpinning = autoSpin
                     view.onSingleTapListener = {
                         isBottomMenuExpanded = !isBottomMenuExpanded
+                    }
+                    view.onAtomFocusedListener = { atom ->
+                        focusedAtom = atom
                     }
                     view.renderer.onLabelsUpdated = { labels ->
                         screenLabels = labels
@@ -367,147 +371,143 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                 }
             }
 
-            // Right Cluster: Pencil Annotate Button + Vertical Dropdown Menu
-            Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // Upper Pencil Annotate Button
-                IconButton(
-                    onClick = { showAnnotationSheet = true },
+            // Right: Unified Quick Actions & Annotations Vertical Dropdown
+            Box(contentAlignment = Alignment.TopEnd) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Slate900.copy(alpha = 0.90f))
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Slate900.copy(alpha = 0.92f))
                         .border(
                             1.dp,
                             if (customAnnotations.isNotEmpty() || labelMode != LabelMode.NONE) Cyan400 else Slate700,
-                            RoundedCornerShape(12.dp)
+                            RoundedCornerShape(14.dp)
                         )
-                        .size(38.dp)
+                        .padding(2.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = "Annotations & 3D Labels",
-                        tint = if (customAnnotations.isNotEmpty() || labelMode != LabelMode.NONE) Cyan400 else Color.White,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-
-                // Vertical Actions Menu (Expands vertically downwards)
-                Box(contentAlignment = Alignment.TopEnd) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Slate900.copy(alpha = 0.92f))
-                            .border(1.dp, Slate700, RoundedCornerShape(14.dp))
-                            .padding(2.dp)
+                    // Toggle Button (⋮ / ✕)
+                    IconButton(
+                        onClick = { isTopBarActionsExpanded = !isTopBarActionsExpanded },
+                        modifier = Modifier.size(34.dp)
                     ) {
-                        // Toggle Button
-                        IconButton(
-                            onClick = { isTopBarActionsExpanded = !isTopBarActionsExpanded },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isTopBarActionsExpanded) Icons.Default.Close else Icons.Default.MoreVert,
-                                contentDescription = "Quick Actions",
-                                tint = Cyan400,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = if (isTopBarActionsExpanded) Icons.Default.Close else Icons.Default.MoreVert,
+                            contentDescription = "Quick Actions & Tools",
+                            tint = Cyan400,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
 
-                        AnimatedVisibility(
-                            visible = isTopBarActionsExpanded,
-                            enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(150)) + expandVertically(animationSpec = androidx.compose.animation.core.tween(200)),
-                            exit = fadeOut(animationSpec = androidx.compose.animation.core.tween(120)) + shrinkVertically(animationSpec = androidx.compose.animation.core.tween(180))
+                    // Vertical Animated Expansion Downwards
+                    AnimatedVisibility(
+                        visible = isTopBarActionsExpanded,
+                        enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(150)) + expandVertically(animationSpec = androidx.compose.animation.core.tween(200)),
+                        exit = fadeOut(animationSpec = androidx.compose.animation.core.tween(120)) + shrinkVertically(animationSpec = androidx.compose.animation.core.tween(180))
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(top = 2.dp)
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                                modifier = Modifier.padding(top = 2.dp)
+                            // 1. Annotations & 3D Pins Tool
+                            IconButton(
+                                onClick = {
+                                    isTopBarActionsExpanded = false
+                                    showAnnotationSheet = true
+                                },
+                                modifier = Modifier.size(34.dp)
                             ) {
-                                // Open File
+                                Icon(
+                                    Icons.Default.Edit,
+                                    contentDescription = "Annotations & 3D Labels",
+                                    tint = if (customAnnotations.isNotEmpty() || labelMode != LabelMode.NONE) Cyan400 else Color.White,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+
+                            // 2. Open File
+                            IconButton(
+                                onClick = {
+                                    isTopBarActionsExpanded = false
+                                    filePickerLauncher.launch(arrayOf("*/*", "chemical/*", "text/*", "application/octet-stream"))
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(Icons.Default.FolderOpen, contentDescription = "Open File", tint = Cyan400, modifier = Modifier.size(19.dp))
+                            }
+
+                            // 3. wwPDB Fetch
+                            IconButton(
+                                onClick = {
+                                    isTopBarActionsExpanded = false
+                                    showFetchDialog = true
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(Icons.Default.CloudDownload, contentDescription = "RCSB wwPDB Fetch", tint = Color.White, modifier = Modifier.size(19.dp))
+                            }
+
+                            // 4. Sample Molecules
+                            Box {
                                 IconButton(
-                                    onClick = {
-                                        isTopBarActionsExpanded = false
-                                        filePickerLauncher.launch(arrayOf("*/*", "chemical/*", "text/*", "application/octet-stream"))
-                                    },
+                                    onClick = { showSampleMenu = true },
                                     modifier = Modifier.size(34.dp)
                                 ) {
-                                    Icon(Icons.Default.FolderOpen, contentDescription = "Open File", tint = Cyan400, modifier = Modifier.size(19.dp))
+                                    Icon(Icons.Default.List, contentDescription = "Samples", tint = Color.White, modifier = Modifier.size(19.dp))
                                 }
-
-                                // wwPDB Fetch
-                                IconButton(
-                                    onClick = {
-                                        isTopBarActionsExpanded = false
-                                        showFetchDialog = true
-                                    },
-                                    modifier = Modifier.size(34.dp)
+                                DropdownMenu(
+                                    expanded = showSampleMenu,
+                                    onDismissRequest = { showSampleMenu = false },
+                                    modifier = Modifier.background(Slate800)
                                 ) {
-                                    Icon(Icons.Default.CloudDownload, contentDescription = "RCSB wwPDB Fetch", tint = Color.White, modifier = Modifier.size(19.dp))
-                                }
-
-                                // Sample Molecules
-                                Box {
-                                    IconButton(
-                                        onClick = { showSampleMenu = true },
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(Icons.Default.List, contentDescription = "Samples", tint = Color.White, modifier = Modifier.size(19.dp))
-                                    }
-                                    DropdownMenu(
-                                        expanded = showSampleMenu,
-                                        onDismissRequest = { showSampleMenu = false },
-                                        modifier = Modifier.background(Slate800)
-                                    ) {
-                                        SampleMolecules.SAMPLES.forEachIndexed { idx, sample ->
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Column {
-                                                        Text(
-                                                            text = sample.name,
-                                                            color = if (idx == currentSampleIdx) Cyan400 else Color.White,
-                                                            fontWeight = if (idx == currentSampleIdx) FontWeight.Bold else FontWeight.Normal,
-                                                            fontSize = 13.sp
-                                                        )
-                                                        Text(text = sample.description, color = Slate400, fontSize = 11.sp)
-                                                    }
-                                                },
-                                                onClick = {
-                                                    showSampleMenu = false
-                                                    isTopBarActionsExpanded = false
-                                                    viewModel.loadSample(context, idx)
+                                    SampleMolecules.SAMPLES.forEachIndexed { idx, sample ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(
+                                                        text = sample.name,
+                                                        color = if (idx == currentSampleIdx) Cyan400 else Color.White,
+                                                        fontWeight = if (idx == currentSampleIdx) FontWeight.Bold else FontWeight.Normal,
+                                                        fontSize = 13.sp
+                                                    )
+                                                    Text(text = sample.description, color = Slate400, fontSize = 11.sp)
                                                 }
-                                            )
-                                        }
+                                            },
+                                            onClick = {
+                                                showSampleMenu = false
+                                                isTopBarActionsExpanded = false
+                                                viewModel.loadSample(context, idx)
+                                            }
+                                        )
                                     }
                                 }
+                            }
 
-                                // Auto-spin Turntable
-                                IconButton(
-                                    onClick = { viewModel.toggleAutoSpin() },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.RotateRight,
-                                        contentDescription = "Auto Spin",
-                                        tint = if (autoSpin) Cyan400 else Slate400,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
+                            // 5. Auto-spin Turntable
+                            IconButton(
+                                onClick = { viewModel.toggleAutoSpin() },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.RotateRight,
+                                    contentDescription = "Auto Spin",
+                                    tint = if (autoSpin) Cyan400 else Slate400,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
 
-                                // Reset Camera
-                                IconButton(
-                                    onClick = {
-                                        isTopBarActionsExpanded = false
-                                        surfaceViewRef?.renderer?.resetCamera()
-                                        surfaceViewRef?.requestRender()
-                                    },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = "Reset View", tint = Slate400, modifier = Modifier.size(19.dp))
-                                }
+                            // 6. Reset Camera / Overview
+                            IconButton(
+                                onClick = {
+                                    isTopBarActionsExpanded = false
+                                    surfaceViewRef?.renderer?.restoreOverview()
+                                    surfaceViewRef?.renderer?.resetCamera()
+                                    focusedAtom = null
+                                    surfaceViewRef?.requestRender()
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = "Reset View", tint = Slate400, modifier = Modifier.size(19.dp))
                             }
                         }
                     }
@@ -515,19 +515,95 @@ fun KotMolApp(viewModel: KotMolViewModel) {
             }
         }
 
-        // --- 4. Collapsible Bottom HUD with Cleaned Header & Display Accordion ---
-        Column(
+        // --- 4. Atom / Residue Focus Mode Card (Similar to OxideMol) ---
+        AnimatedVisibility(
+            visible = focusedAtom != null,
+            enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(180)) + slideInVertically(initialOffsetY = { -it / 2 }),
+            exit = fadeOut(animationSpec = androidx.compose.animation.core.tween(150)) + slideOutVertically(targetOffsetY = { -it / 2 }),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 56.dp, start = 14.dp, end = 14.dp)
+        ) {
+            focusedAtom?.let { atom ->
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Slate900.copy(alpha = 0.95f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Cyan400.copy(alpha = 0.85f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("🎯", fontSize = 14.sp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "${atom.resName} ${atom.resSeq} • Atom #${atom.serial} (${atom.name})",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    text = "Element ${atom.element.fullName} (${atom.element.symbol}) • Chain ${atom.chainId}",
+                                    color = Cyan400,
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            // Quick "+ Pin" button
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Cyan500.copy(alpha = 0.25f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Cyan400.copy(alpha = 0.6f)),
+                                modifier = Modifier.clickable {
+                                    viewModel.addCustomAnnotation(atom.resSeq, atom.resName, "${atom.resName} ${atom.resSeq} site", 0xFF38BDF8)
+                                }
+                            ) {
+                                Text(
+                                    text = "+ Pin",
+                                    color = Cyan400,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+
+                            // Exit Focus "✕"
+                            IconButton(
+                                onClick = {
+                                    surfaceViewRef?.renderer?.restoreOverview()
+                                    focusedAtom = null
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Exit Focus", tint = Slate400, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- 5. Collapsible Bottom HUD with Non-Jumping Smooth Box Container ---
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.BottomCenter
         ) {
             // Expanded HUD Panel
             AnimatedVisibility(
                 visible = isBottomMenuExpanded,
-                enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
+                enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(180)) + expandVertically(expandFrom = Alignment.Bottom, animationSpec = androidx.compose.animation.core.tween(220)),
+                exit = fadeOut(animationSpec = androidx.compose.animation.core.tween(150)) + shrinkVertically(shrinkTowards = Alignment.Bottom, animationSpec = androidx.compose.animation.core.tween(200))
             ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),

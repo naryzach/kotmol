@@ -61,6 +61,17 @@ class MolecularRenderer : GLSurfaceView.Renderer {
     var labelMode: LabelMode = LabelMode.NONE
     var customAnnotations: List<com.ryangustafson.kotmol.data.model.CustomAnnotation> = emptyList()
     var onLabelsUpdated: ((List<ScreenLabel>) -> Unit)? = null
+    var onAnimationStep: (() -> Unit)? = null
+    var onAtomFocused: ((Atom?) -> Unit)? = null
+    var focusedAtom: Atom? = null
+
+    // Focus camera animation targets (smooth interpolation like OxideMol)
+    private var animTargetPanX: Float? = null
+    private var animTargetPanY: Float? = null
+    private var animTargetZoom: Float? = null
+    private var savedOverviewPanX: Float? = null
+    private var savedOverviewPanY: Float? = null
+    private var savedOverviewZoom: Float? = null
 
     private var bgNeedsUpdate = true
     private var maxHardwarePointSize = 1024.0f
@@ -198,6 +209,116 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         panX = 0.0f
         panY = 0.0f
         zoom = 1.0f
+        animTargetPanX = null
+        animTargetPanY = null
+        animTargetZoom = null
+        savedOverviewZoom = null
+        focusedAtom = null
+        onAtomFocused?.invoke(null)
+    }
+
+    fun pickAtom(tapX: Float, tapY: Float): Atom? {
+        if (viewportWidth <= 0 || viewportHeight <= 0 || currentMolecule.atoms.isEmpty()) return null
+
+        val inVec = FloatArray(4)
+        val outVec = FloatArray(4)
+        var closestAtom: Atom? = null
+        var closestDistSq = 56f * 56f // 56px touch target
+        var closestZ = Float.MAX_VALUE
+
+        val atomsToTest = currentMolecule.atoms.filter {
+            (!filterWaters || !it.isWater) &&
+            (!filterHydrogens || (it.element != Element.HYDROGEN && it.element.symbol != "H")) &&
+            (!filterLigands || !it.isHetero)
+        }
+
+        for (a in atomsToTest) {
+            inVec[0] = a.x; inVec[1] = a.y; inVec[2] = a.z; inVec[3] = 1.0f
+            Matrix.multiplyMV(outVec, 0, mvpMatrix, 0, inVec, 0)
+            val w = outVec[3]
+            if (w > 0.1f) {
+                val ndcX = outVec[0] / w
+                val ndcY = outVec[1] / w
+                val ndcZ = outVec[2] / w
+                if (ndcX in -1.1f..1.1f && ndcY in -1.1f..1.1f && ndcZ < 1.0f) {
+                    val sx = (ndcX + 1.0f) * 0.5f * viewportWidth
+                    val sy = (1.0f - ndcY) * 0.5f * viewportHeight
+                    val dx = sx - tapX
+                    val dy = sy - tapY
+                    val distSq = dx * dx + dy * dy
+                    if (distSq < closestDistSq || (distSq < closestDistSq * 1.5f && ndcZ < closestZ - 0.05f)) {
+                        closestDistSq = distSq
+                        closestZ = ndcZ
+                        closestAtom = a
+                    }
+                }
+            }
+        }
+        return closestAtom
+    }
+
+    fun focusOnAtom(atom: Atom) {
+        if (savedOverviewZoom == null) {
+            savedOverviewPanX = panX
+            savedOverviewPanY = panY
+            savedOverviewZoom = zoom
+        }
+
+        // Project atom through current rotation to find its position in view space
+        val radX = Math.toRadians(rotX.toDouble())
+        val radY = Math.toRadians(rotY.toDouble())
+        val cosX = Math.cos(radX).toFloat(); val sinX = Math.sin(radX).toFloat()
+        val cosY = Math.cos(radY).toFloat(); val sinY = Math.sin(radY).toFloat()
+
+        // Rotate atom around Y then X (matching modelMatrix)
+        val rx = cosY * atom.x + sinY * atom.z
+        val ry = -sinX * sinY * atom.x + cosX * atom.y + sinX * cosY * atom.z
+
+        val targetZoom = (zoom * 2.6f).coerceIn(2.6f, 6.5f)
+        animTargetPanX = -rx * targetZoom
+        animTargetPanY = -ry * targetZoom
+        animTargetZoom = targetZoom
+        focusedAtom = atom
+        onAtomFocused?.invoke(atom)
+        onAnimationStep?.invoke()
+    }
+
+    fun restoreOverview() {
+        if (savedOverviewZoom != null) {
+            animTargetPanX = savedOverviewPanX ?: 0f
+            animTargetPanY = savedOverviewPanY ?: 0f
+            animTargetZoom = savedOverviewZoom ?: 1f
+            savedOverviewPanX = null
+            savedOverviewPanY = null
+            savedOverviewZoom = null
+        }
+        focusedAtom = null
+        onAtomFocused?.invoke(null)
+        onAnimationStep?.invoke()
+    }
+
+    fun stepAnimation(): Boolean {
+        if (animTargetPanX != null && animTargetPanY != null && animTargetZoom != null) {
+            val alpha = 0.24f
+            panX += (animTargetPanX!! - panX) * alpha
+            panY += (animTargetPanY!! - panY) * alpha
+            zoom += (animTargetZoom!! - zoom) * alpha
+
+            if (abs(animTargetPanX!! - panX) < 0.01f &&
+                abs(animTargetPanY!! - panY) < 0.01f &&
+                abs(animTargetZoom!! - zoom) < 0.01f
+            ) {
+                panX = animTargetPanX!!
+                panY = animTargetPanY!!
+                zoom = animTargetZoom!!
+                animTargetPanX = null
+                animTargetPanY = null
+                animTargetZoom = null
+                return false
+            }
+            return true
+        }
+        return false
     }
 
     /**
@@ -252,6 +373,11 @@ class MolecularRenderer : GLSurfaceView.Renderer {
 
         if (isAutoSpinning) {
             rotY = (rotY + 0.45f) % 360f
+        }
+
+        val isCameraAnimating = stepAnimation()
+        if (isCameraAnimating) {
+            onAnimationStep?.invoke()
         }
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
@@ -826,10 +952,10 @@ class MolecularRenderer : GLSurfaceView.Renderer {
                     val a1 = spineAtoms[k]
                     val a2 = spineAtoms[k + 1]
 
-                    val w1 = if (a1.isHelix) 2.2f else if (a1.isSheet) 1.9f else 0.75f
-                    val w2 = if (a2.isHelix) 2.2f else if (a2.isSheet) 1.9f else 0.75f
-                    val h1 = if (a1.isHelix || a1.isSheet) 0.35f else 0.75f
-                    val h2 = if (a2.isHelix || a2.isSheet) 0.35f else 0.75f
+                    val w1 = if (a1.isHelix) 1.35f else if (a1.isSheet) 1.25f else 0.32f
+                    val w2 = if (a2.isHelix) 1.35f else if (a2.isSheet) 1.25f else 0.32f
+                    val h1 = if (a1.isHelix) 0.14f else if (a1.isSheet) 0.12f else 0.12f
+                    val h2 = if (a2.isHelix) 0.14f else if (a2.isSheet) 0.12f else 0.12f
 
                     val hw1 = w1 * 0.5f; val hh1 = h1 * 0.5f
                     val hw2 = w2 * 0.5f; val hh2 = h2 * 0.5f

@@ -11,6 +11,7 @@ class MolecularSurfaceView(context: Context) : GLSurfaceView(context) {
     val renderer = MolecularRenderer()
 
     var onSingleTapListener: (() -> Unit)? = null
+    var onAtomFocusedListener: ((com.ryangustafson.kotmol.data.model.Atom?) -> Unit)? = null
 
     var isAutoSpinning: Boolean
         get() = renderer.isAutoSpinning
@@ -29,12 +30,26 @@ class MolecularSurfaceView(context: Context) : GLSurfaceView(context) {
 
     private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-            onSingleTapListener?.invoke()
+            val picked = renderer.pickAtom(e.x, e.y)
+            if (picked != null) {
+                renderer.focusOnAtom(picked)
+                onAtomFocusedListener?.invoke(picked)
+            } else {
+                if (renderer.focusedAtom != null) {
+                    renderer.restoreOverview()
+                    onAtomFocusedListener?.invoke(null)
+                } else {
+                    onSingleTapListener?.invoke()
+                }
+            }
+            requestRender()
             return true
         }
 
         override fun onDoubleTap(e: MotionEvent): Boolean {
+            renderer.restoreOverview()
             renderer.resetCamera()
+            onAtomFocusedListener?.invoke(null)
             requestRender()
             return true
         }
@@ -44,6 +59,13 @@ class MolecularSurfaceView(context: Context) : GLSurfaceView(context) {
         setEGLContextClientVersion(2)
         setRenderer(renderer)
         renderMode = RENDERMODE_WHEN_DIRTY
+
+        renderer.onAnimationStep = {
+            requestRender()
+        }
+        renderer.onAtomFocused = { atom ->
+            post { onAtomFocusedListener?.invoke(atom) }
+        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
