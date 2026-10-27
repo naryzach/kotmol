@@ -1,0 +1,33 @@
+HEADER    SOLVENT                                 01-OCT-26   H2O 
+TITLE     HEXAMER WATER CLUSTER
+HETATM    1  O   HOH W   1      -0.000   0.000   0.000  1.00 10.00           O  
+HETATM    2  H1  HOH W   1      -0.757   0.586   0.000  1.00 10.00           H  
+HETATM    3  H2  HOH W   1       0.757   0.586   0.000  1.00 10.00           H  
+HETATM    4  O   HOH W   2       2.750   0.000   0.000  1.00 10.00           O  
+HETATM    5  H1  HOH W   2       2.000   0.450   0.300  1.00 10.00           H  
+HETATM    6  H2  HOH W   2       3.200   0.600  -0.500  1.00 10.00           H  
+HETATM    7  O   HOH W   3      -2.750   0.000   0.000  1.00 10.00           O  
+HETATM    8  H1  HOH W   3      -2.000   0.450  -0.300  1.00 10.00           H  
+HETATM    9  H2  HOH W   3      -3.200   0.600   0.500  1.00 10.00           H  
+HETATM   10  O   HOH W   4       0.000   2.750   0.000  1.00 10.00           O  
+HETATM   11  H1  HOH W   4       0.450   2.000   0.300  1.00 10.00           H  
+HETATM   12  H2  HOH W   4      -0.600   3.200  -0.500  1.00 10.00           H  
+HETATM   13  O   HOH W   5       0.000  -2.750   0.000  1.00 10.00           O  
+HETATM   14  H1  HOH W   5      -0.450  -2.000  -0.300  1.00 10.00           H  
+HETATM   15  H2  HOH W   5       0.600  -3.200   0.500  1.00 10.00           H  
+CONECT    1    2    3
+CONECT    2    1
+CONECT    3    1
+CONECT    4    5    6
+CONECT    5    4
+CONECT    6    4
+CONECT    7    8    9
+CONECT    8    7
+CONECT    9    7
+CONECT   10   11   12
+CONECT   11   10
+CONECT   12   10
+CONECT   13   14   15
+CONECT   14   13
+CONECT   15   13
+END
