@@ -17,7 +17,9 @@ jobs:
 
       - name: Unit Tests and Assemble Debug APK
         run: |
-          sh ./gradlew --no-daemon --console=plain -Dorg.gradle.jvmargs=-Xmx2g -Dorg.gradle.workers.max=2 :app:testDebugUnitTest :app:assembleDebug
+          export ANDROID_HOME="${ANDROID_HOME:-/home/runner/android-sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          sh ./gradlew --no-daemon --console=plain --stacktrace -Dorg.gradle.jvmargs=-Xmx2g -Dorg.gradle.workers.max=2 :app:testDebugUnitTest :app:assembleDebug
 
       - name: Publish Debug APK Release
         env:
