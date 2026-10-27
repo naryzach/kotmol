@@ -100,14 +100,7 @@ import com.ryangustafson.kotmol.data.model.Representation
 import com.ryangustafson.kotmol.data.sample.SampleMolecules
 import com.ryangustafson.kotmol.ui.gl.MolecularSurfaceView
 import com.ryangustafson.kotmol.ui.gl.ScreenLabel
-import com.ryangustafson.kotmol.ui.theme.Cyan400
-import com.ryangustafson.kotmol.ui.theme.Cyan500
-import com.ryangustafson.kotmol.ui.theme.Slate400
-import com.ryangustafson.kotmol.ui.theme.Slate700
-import com.ryangustafson.kotmol.ui.theme.Slate800
-import com.ryangustafson.kotmol.ui.theme.Slate900
-import com.ryangustafson.kotmol.ui.theme.Slate950
-import com.ryangustafson.kotmol.ui.theme.Violet500
+import com.ryangustafson.kotmol.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
