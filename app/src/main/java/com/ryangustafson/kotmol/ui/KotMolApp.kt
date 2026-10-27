@@ -281,9 +281,13 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                     Column(
                         modifier = Modifier.padding(14.dp)
                     ) {
-                        // Title row with Collapse Button
+                        // Title row is clickable to collapse
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { isBottomMenuExpanded = false }
+                                .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -297,18 +301,14 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                                 modifier = Modifier.weight(1f)
                             )
 
-                            // Collapse Button
-                            IconButton(
-                                onClick = { isBottomMenuExpanded = false },
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.KeyboardArrowDown,
-                                    contentDescription = "Hide Bottom Menu",
-                                    tint = Slate400,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Hide Bottom Menu",
+                                tint = Cyan400,
+                                modifier = Modifier
+                                    .padding(start = 8.dp)
+                                    .size(26.dp)
+                            )
                         }
 
                         Spacer(modifier = Modifier.height(6.dp))
@@ -460,10 +460,10 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                             .clickable { isBottomMenuExpanded = true },
                         shape = RoundedCornerShape(24.dp),
                         color = Slate900.copy(alpha = 0.88f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Slate700)
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Cyan400.copy(alpha = 0.5f))
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
@@ -471,7 +471,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                                 text = "⬢ ${molecule.id}",
                                 color = Cyan400,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
+                                fontSize = 13.sp
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
@@ -502,7 +502,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                                 imageVector = Icons.Default.KeyboardArrowUp,
                                 contentDescription = "Expand Menu",
                                 tint = Cyan400,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
