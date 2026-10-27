@@ -32,6 +32,18 @@ data class ScreenLabel(
     val customColorHex: Long = 0xFF38BDF8
 )
 
+data class FocusedHBond(
+    val atomA: Atom,
+    val atomB: Atom,
+    val distance: Float,
+    val screenX1: Float,
+    val screenY1: Float,
+    val screenX2: Float,
+    val screenY2: Float,
+    val midScreenX: Float,
+    val midScreenY: Float
+)
+
 class MolecularRenderer : GLSurfaceView.Renderer {
 
     private var viewportWidth = 1080
@@ -61,9 +73,25 @@ class MolecularRenderer : GLSurfaceView.Renderer {
     var labelMode: LabelMode = LabelMode.NONE
     var customAnnotations: List<com.ryangustafson.kotmol.data.model.CustomAnnotation> = emptyList()
     var onLabelsUpdated: ((List<ScreenLabel>) -> Unit)? = null
+    var onFocusedHBondsUpdated: ((List<FocusedHBond>) -> Unit)? = null
     var onAnimationStep: (() -> Unit)? = null
     var onAtomFocused: ((Atom?) -> Unit)? = null
+
+    data class HBondPair(
+        val atomA: Atom,
+        val atomB: Atom,
+        val distance: Float
+    )
+    val cachedFocusedHBondPairs = mutableListOf<HBondPair>()
+
     var focusedAtom: Atom? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                updateFocusedHBondPairs()
+                dataNeedsRebuild = true
+            }
+        }
 
     // Focus camera animation targets (smooth interpolation like OxideMol)
     private var animTargetPanX: Float? = null
@@ -149,6 +177,7 @@ class MolecularRenderer : GLSurfaceView.Renderer {
     fun setMolecule(mol: Molecule) {
         if (currentMolecule.id != mol.id || currentMolecule.totalAtoms != mol.totalAtoms) {
             currentMolecule = mol
+            updateFocusedHBondPairs()
             resetCamera()
             dataNeedsRebuild = true
         }
@@ -171,6 +200,7 @@ class MolecularRenderer : GLSurfaceView.Renderer {
     fun setFilterWaters(filter: Boolean) {
         if (filterWaters != filter) {
             filterWaters = filter
+            updateFocusedHBondPairs()
             dataNeedsRebuild = true
         }
     }
@@ -500,8 +530,112 @@ class MolecularRenderer : GLSurfaceView.Renderer {
             GLES20.glDisableVertexAttribArray(aSphereRadiusLoc)
         }
 
-        // 4. Update Projected 3D Labels
+        // 4. Update Projected 3D Labels & Hydrogen Bonds
         updateScreenLabels()
+        updateFocusedHBonds()
+    }
+
+    fun updateFocusedHBondPairs() {
+        cachedFocusedHBondPairs.clear()
+        val focus = focusedAtom ?: return
+        val rawAtoms = currentMolecule.atoms
+        if (rawAtoms.isEmpty()) return
+
+        val polarSymbols = setOf("N", "O", "S", "F")
+        // Focused residue polar atoms
+        val focusPolarAtoms = rawAtoms.filter {
+            it.chainId == focus.chainId && it.resSeq == focus.resSeq &&
+            (!filterWaters || !it.isWater) && it.element.symbol in polarSymbols
+        }
+        if (focusPolarAtoms.isEmpty()) return
+
+        val candidatePolarAtoms = rawAtoms.filter {
+            (!filterWaters || !it.isWater) && it.element.symbol in polarSymbols &&
+            !(it.chainId == focus.chainId && it.resSeq == focus.resSeq)
+        }
+
+        val seen = mutableSetOf<Pair<Int, Int>>()
+        for (a in focusPolarAtoms) {
+            for (b in candidatePolarAtoms) {
+                // If both are backbone in the same chain, require at least 2 residue separation
+                if (a.chainId == b.chainId && a.isBackbone && b.isBackbone) {
+                    if (kotlin.math.abs(a.resSeq - b.resSeq) < 2) continue
+                }
+                val dx = a.x - b.x
+                val dy = a.y - b.y
+                val dz = a.z - b.z
+                val distSq = dx * dx + dy * dy + dz * dz
+                // OxideMol hydrogen bond distance range: 2.1 to 3.6 Å
+                if (distSq in (2.1f * 2.1f)..(3.6f * 3.6f)) {
+                    val pairKey = if (a.serial < b.serial) (a.serial to b.serial) else (b.serial to a.serial)
+                    if (seen.add(pairKey)) {
+                        cachedFocusedHBondPairs.add(HBondPair(a, b, kotlin.math.sqrt(distSq)))
+                    }
+                }
+            }
+        }
+        cachedFocusedHBondPairs.sortBy { it.distance }
+    }
+
+    private fun updateFocusedHBonds() {
+        if (viewportWidth <= 0 || viewportHeight <= 0 || cachedFocusedHBondPairs.isEmpty()) {
+            onFocusedHBondsUpdated?.invoke(emptyList())
+            return
+        }
+
+        val inVecA = FloatArray(4)
+        val outVecA = FloatArray(4)
+        val inVecB = FloatArray(4)
+        val outVecB = FloatArray(4)
+        val projectedBonds = mutableListOf<FocusedHBond>()
+
+        for (pair in cachedFocusedHBondPairs) {
+            val a = pair.atomA
+            val b = pair.atomB
+
+            inVecA[0] = a.x; inVecA[1] = a.y; inVecA[2] = a.z; inVecA[3] = 1.0f
+            Matrix.multiplyMV(outVecA, 0, mvpMatrix, 0, inVecA, 0)
+
+            inVecB[0] = b.x; inVecB[1] = b.y; inVecB[2] = b.z; inVecB[3] = 1.0f
+            Matrix.multiplyMV(outVecB, 0, mvpMatrix, 0, inVecB, 0)
+
+            val wA = outVecA[3]
+            val wB = outVecB[3]
+
+            if (wA > 0.1f && wB > 0.1f) {
+                val ndcXA = outVecA[0] / wA
+                val ndcYA = outVecA[1] / wA
+                val ndcXB = outVecB[0] / wB
+                val ndcYB = outVecB[1] / wB
+
+                if ((ndcXA in -1.5f..1.5f && ndcYA in -1.5f..1.5f) ||
+                    (ndcXB in -1.5f..1.5f && ndcYB in -1.5f..1.5f)) {
+                    val sXA = (ndcXA + 1.0f) * 0.5f * viewportWidth
+                    val sYA = (1.0f - ndcYA) * 0.5f * viewportHeight
+                    val sXB = (ndcXB + 1.0f) * 0.5f * viewportWidth
+                    val sYB = (1.0f - ndcYB) * 0.5f * viewportHeight
+
+                    val midX = (sXA + sXB) * 0.5f
+                    val midY = (sYA + sYB) * 0.5f
+
+                    projectedBonds.add(
+                        FocusedHBond(
+                            atomA = a,
+                            atomB = b,
+                            distance = pair.distance,
+                            screenX1 = sXA,
+                            screenY1 = sYA,
+                            screenX2 = sXB,
+                            screenY2 = sYB,
+                            midScreenX = midX,
+                            midScreenY = midY
+                        )
+                    )
+                }
+            }
+        }
+
+        onFocusedHBondsUpdated?.invoke(projectedBonds)
     }
 
     private fun updateScreenLabels() {
@@ -612,28 +746,60 @@ class MolecularRenderer : GLSurfaceView.Renderer {
             return
         }
 
+        // Identify local interaction pocket (focused residue + H-bond partner atoms)
+        val focus = focusedAtom
+        val focusPocketIndices = mutableSetOf<Int>()
+        if (focus != null) {
+            val focusSeq = focus.resSeq
+            val focusChain = focus.chainId
+            for (i in rawAtoms.indices) {
+                val a = rawAtoms[i]
+                if (a.chainId == focusChain && a.resSeq == focusSeq && (!filterWaters || !a.isWater)) {
+                    focusPocketIndices.add(i)
+                }
+            }
+            for (pair in cachedFocusedHBondPairs) {
+                val idxA = rawAtoms.indexOfFirst { it.serial == pair.atomA.serial }
+                val idxB = rawAtoms.indexOfFirst { it.serial == pair.atomB.serial }
+                if (idxA != -1) focusPocketIndices.add(idxA)
+                if (idxB != -1) focusPocketIndices.add(idxB)
+            }
+        }
+
         val visibleAtoms = mutableListOf<Atom>()
         val indexRemap = IntArray(rawAtoms.size) { -1 }
 
         for (i in rawAtoms.indices) {
             val a = rawAtoms[i]
-            if (filterWaters && a.isWater) continue
-            if (filterHydrogens && (a.element == Element.HYDROGEN || a.element.symbol == "H")) continue
-            if (filterLigands && a.isHetero && !a.isWater) continue
-            if (filterSideChains && a.isSideChain) continue
-            if (representation == Representation.BACKBONE && !a.isAlphaCarbon) continue
+            val inPocket = i in focusPocketIndices
+            if (!inPocket) {
+                if (filterWaters && a.isWater) continue
+                if (filterHydrogens && (a.element == Element.HYDROGEN || a.element.symbol == "H")) continue
+                if (filterLigands && a.isHetero && !a.isWater) continue
+                if (filterSideChains && a.isSideChain) continue
+                if (representation == Representation.BACKBONE && !a.isAlphaCarbon) continue
+            }
 
             indexRemap[i] = visibleAtoms.size
             visibleAtoms.add(a)
         }
 
-        // Spheres count
-        atomCount = if (representation == Representation.WIREFRAME || representation == Representation.RIBBON) 0 else visibleAtoms.size
+        // Determine which atoms should render as 3D spheres
+        val sphereIndices: List<Int> = if (representation == Representation.RIBBON) {
+            // In Ribbon mode, reveal the local interaction pocket in crisp Ball & Stick
+            focusPocketIndices.filter { indexRemap[it] != -1 }
+        } else if (representation == Representation.WIREFRAME) {
+            emptyList()
+        } else {
+            visibleAtoms.indices.toList()
+        }
 
-        if (visibleAtoms.isNotEmpty() && representation != Representation.WIREFRAME && representation != Representation.RIBBON) {
-            val posBytes = ByteBuffer.allocateDirect(visibleAtoms.size * 3 * 4).order(ByteOrder.nativeOrder())
-            val colBytes = ByteBuffer.allocateDirect(visibleAtoms.size * 4 * 4).order(ByteOrder.nativeOrder())
-            val radBytes = ByteBuffer.allocateDirect(visibleAtoms.size * 1 * 4).order(ByteOrder.nativeOrder())
+        atomCount = sphereIndices.size
+
+        if (sphereIndices.isNotEmpty()) {
+            val posBytes = ByteBuffer.allocateDirect(sphereIndices.size * 3 * 4).order(ByteOrder.nativeOrder())
+            val colBytes = ByteBuffer.allocateDirect(sphereIndices.size * 4 * 4).order(ByteOrder.nativeOrder())
+            val radBytes = ByteBuffer.allocateDirect(sphereIndices.size * 1 * 4).order(ByteOrder.nativeOrder())
 
             val posBuf = posBytes.asFloatBuffer()
             val colBuf = colBytes.asFloatBuffer()
@@ -644,10 +810,12 @@ class MolecularRenderer : GLSurfaceView.Renderer {
                 Representation.SPACEFILL -> 0.95f
                 Representation.STICKS -> 0.18f
                 Representation.BACKBONE -> 0.45f
+                Representation.RIBBON -> 0.32f
                 else -> 0.35f
             }
 
-            for (a in visibleAtoms) {
+            for (idx in sphereIndices) {
+                val a = if (representation == Representation.RIBBON) rawAtoms[idx] else visibleAtoms[idx]
                 posBuf.put(a.x)
                 posBuf.put(a.y)
                 posBuf.put(a.z)
@@ -660,6 +828,10 @@ class MolecularRenderer : GLSurfaceView.Renderer {
 
                 radBuf.put(a.element.vdwRadius * scale)
             }
+
+            posBuf.position(0)
+            colBuf.position(0)
+            radBuf.position(0)
 
             atomVertexBuffer = posBuf
             atomColorBuffer = colBuf
@@ -697,6 +869,18 @@ class MolecularRenderer : GLSurfaceView.Renderer {
                 }
             }
         } else if (representation == Representation.RIBBON) {
+            // Focus pocket bonds
+            if (focusPocketIndices.isNotEmpty()) {
+                for (bond in currentMolecule.bonds) {
+                    if (bond.atom1Index in focusPocketIndices && bond.atom2Index in focusPocketIndices) {
+                        val i1 = indexRemap[bond.atom1Index]
+                        val i2 = indexRemap[bond.atom2Index]
+                        if (i1 != -1 && i2 != -1) {
+                            visibleBonds.add(i1 to i2)
+                        }
+                    }
+                }
+            }
             if (!filterSideChains) {
                 for (bond in currentMolecule.bonds) {
                     val a1 = rawAtoms[bond.atom1Index]
@@ -704,7 +888,7 @@ class MolecularRenderer : GLSurfaceView.Renderer {
                     if (a1.isSideChain || a2.isSideChain) {
                         val i1 = indexRemap[bond.atom1Index]
                         val i2 = indexRemap[bond.atom2Index]
-                        if (i1 != -1 && i2 != -1) {
+                        if (i1 != -1 && i2 != -1 && (i1 to i2) !in visibleBonds) {
                             visibleBonds.add(i1 to i2)
                         }
                     }

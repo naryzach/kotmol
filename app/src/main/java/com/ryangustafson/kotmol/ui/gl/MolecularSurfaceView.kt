@@ -12,6 +12,7 @@ class MolecularSurfaceView(context: Context) : GLSurfaceView(context) {
 
     var onSingleTapListener: (() -> Unit)? = null
     var onAtomFocusedListener: ((com.ryangustafson.kotmol.data.model.Atom?) -> Unit)? = null
+    var onFocusedHBondsUpdatedListener: ((List<FocusedHBond>) -> Unit)? = null
 
     var isAutoSpinning: Boolean
         get() = renderer.isAutoSpinning
@@ -65,6 +66,9 @@ class MolecularSurfaceView(context: Context) : GLSurfaceView(context) {
         }
         renderer.onAtomFocused = { atom ->
             post { onAtomFocusedListener?.invoke(atom) }
+        }
+        renderer.onFocusedHBondsUpdated = { bonds ->
+            post { onFocusedHBondsUpdatedListener?.invoke(bonds) }
         }
     }
 

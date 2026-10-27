@@ -15,6 +15,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -83,7 +84,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
@@ -98,6 +102,7 @@ import com.ryangustafson.kotmol.data.model.ColorScheme
 import com.ryangustafson.kotmol.data.model.LabelMode
 import com.ryangustafson.kotmol.data.model.Representation
 import com.ryangustafson.kotmol.data.sample.SampleMolecules
+import com.ryangustafson.kotmol.ui.gl.FocusedHBond
 import com.ryangustafson.kotmol.ui.gl.MolecularSurfaceView
 import com.ryangustafson.kotmol.ui.gl.ScreenLabel
 import com.ryangustafson.kotmol.ui.theme.*
@@ -142,6 +147,8 @@ fun KotMolApp(viewModel: KotMolViewModel) {
     // Dynamic 3D atom labels that track the model on screen
     var screenLabels by remember { mutableStateOf<List<ScreenLabel>>(emptyList()) }
     var focusedAtom by remember { mutableStateOf<com.ryangustafson.kotmol.data.model.Atom?>(null) }
+    var showHBonds by remember { mutableStateOf(true) }
+    var focusedHBonds by remember { mutableStateOf<List<FocusedHBond>>(emptyList()) }
 
     // System File Picker (SAF)
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -248,6 +255,9 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                         focusedAtom = atom
                         isTopBarActionsExpanded = false
                     }
+                    view.onFocusedHBondsUpdatedListener = { bonds ->
+                        focusedHBonds = bonds
+                    }
                     view.renderer.onLabelsUpdated = { labels ->
                         screenLabels = labels
                     }
@@ -256,6 +266,66 @@ fun KotMolApp(viewModel: KotMolViewModel) {
             },
             modifier = Modifier.fillMaxSize()
         )
+
+        // --- 2a. Hydrogen Bonding 3D Dashed Lines & Distance Badges (OxideMol-style) ---
+        if (showHBonds && focusedHBonds.isNotEmpty() && focusedAtom != null) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val dashEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 10f), 0f)
+                focusedHBonds.forEach { bond ->
+                    // Dashed cyan line
+                    drawLine(
+                        color = Cyan400,
+                        start = Offset(bond.screenX1, bond.screenY1),
+                        end = Offset(bond.screenX2, bond.screenY2),
+                        strokeWidth = 3f,
+                        cap = StrokeCap.Round,
+                        pathEffect = dashEffect
+                    )
+                    // Endpoint anchor circles
+                    drawCircle(color = Cyan400, radius = 5.5f, center = Offset(bond.screenX1, bond.screenY1))
+                    drawCircle(color = Cyan400, radius = 5.5f, center = Offset(bond.screenX2, bond.screenY2))
+                }
+            }
+
+            // Midpoint distance badges
+            focusedHBonds.forEach { bond ->
+                Box(
+                    modifier = Modifier.offset {
+                        IntOffset(
+                            x = (bond.midScreenX - 44.dp.toPx()).toInt(),
+                            y = (bond.midScreenY - 11.dp.toPx()).toInt()
+                        )
+                    }
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Slate950.copy(alpha = 0.90f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Cyan400.copy(alpha = 0.85f)),
+                        shadowElevation = 3.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(Cyan400)
+                            )
+                            Text(
+                                text = "H-Bond ${String.format(java.util.Locale.US, "%.2f", bond.distance)} Å",
+                                color = Color.White,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
         // --- 2. Projected 3D Labels (Lockstep with 3D model) ---
         screenLabels.forEach { label ->
@@ -532,59 +602,119 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                     color = Slate900.copy(alpha = 0.95f),
                     border = androidx.compose.foundation.BorderStroke(1.dp, Cyan400.copy(alpha = 0.85f))
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("🎯", fontSize = 14.sp)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    text = "${atom.resName} ${atom.resSeq} • Atom #${atom.serial} (${atom.name})",
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
-                                )
-                                Text(
-                                    text = "Element ${atom.element.name} (${atom.element.symbol}) • Chain ${atom.chainId}",
-                                    color = Cyan400,
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace
-                                )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("🎯", fontSize = 14.sp)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = "${atom.resName} ${atom.resSeq} • Atom #${atom.serial} (${atom.name})",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                    Text(
+                                        text = "Element ${atom.element.name} (${atom.element.symbol}) • Chain ${atom.chainId}",
+                                        color = Cyan400,
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                // Quick "+ Pin" button
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = Cyan500.copy(alpha = 0.25f),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Cyan400.copy(alpha = 0.6f)),
+                                    modifier = Modifier.clickable {
+                                        viewModel.addCustomAnnotation(atom.resSeq, atom.resName, "${atom.resName} ${atom.resSeq} site", 0xFF38BDF8)
+                                    }
+                                ) {
+                                    Text(
+                                        text = "+ Pin",
+                                        color = Cyan400,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+
+                                // Exit Focus "✕"
+                                IconButton(
+                                    onClick = {
+                                        surfaceViewRef?.renderer?.restoreOverview()
+                                        focusedAtom = null
+                                    },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Exit Focus", tint = Slate400, modifier = Modifier.size(16.dp))
+                                }
                             }
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            // Quick "+ Pin" button
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = Cyan500.copy(alpha = 0.25f),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Cyan400.copy(alpha = 0.6f)),
-                                modifier = Modifier.clickable {
-                                    viewModel.addCustomAnnotation(atom.resSeq, atom.resName, "${atom.resName} ${atom.resSeq} site", 0xFF38BDF8)
-                                }
-                            ) {
-                                Text(
-                                    text = "+ Pin",
-                                    color = Cyan400,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
 
-                            // Exit Focus "✕"
-                            IconButton(
-                                onClick = {
-                                    surfaceViewRef?.renderer?.restoreOverview()
-                                    focusedAtom = null
-                                },
-                                modifier = Modifier.size(28.dp)
+                        // --- Hydrogen Bonding Row (OxideMol-style) ---
+                        if (focusedHBonds.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(Icons.Default.Close, contentDescription = "Exit Focus", tint = Slate400, modifier = Modifier.size(16.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (showHBonds) Cyan400.copy(alpha = 0.20f) else Slate800,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, if (showHBonds) Cyan400 else Slate600),
+                                    modifier = Modifier.clickable { showHBonds = !showHBonds }
+                                ) {
+                                    Text(
+                                        text = if (showHBonds) "⚡ H-Bonds (${focusedHBonds.size})" else "⚡ H-Bonds (Off)",
+                                        color = if (showHBonds) Cyan400 else Slate400,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    focusedHBonds.forEach { h ->
+                                        val other = if (h.atomA.resSeq == atom.resSeq) h.atomB else h.atomA
+                                        val thisAtom = if (h.atomA.resSeq == atom.resSeq) h.atomA else h.atomB
+                                        Surface(
+                                            shape = RoundedCornerShape(4.dp),
+                                            color = Slate800.copy(alpha = 0.7f),
+                                            border = androidx.compose.foundation.BorderStroke(0.5.dp, Slate600)
+                                        ) {
+                                            Text(
+                                                text = "${thisAtom.name}⋯${other.resName} ${other.resSeq} (${other.name}) ${String.format(java.util.Locale.US, "%.2f", h.distance)} Å",
+                                                color = Slate300,
+                                                fontSize = 9.5.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
+                        } else {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "No polar contacts / H-bonds detected within 3.6 Å",
+                                color = Slate500,
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
                         }
                     }
                 }
