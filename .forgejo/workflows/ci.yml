@@ -17,17 +17,23 @@ jobs:
 
       - name: Unit Tests and Assemble Debug APK
         run: |
+          set +e
           export ANDROID_HOME="${ANDROID_HOME:-/home/runner/android-sdk}"
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
-          sh ./gradlew --no-daemon --console=plain --stacktrace -Dorg.gradle.jvmargs=-Xmx2g -Dorg.gradle.workers.max=2 :app:testDebugUnitTest :app:assembleDebug
+          sh ./gradlew --no-daemon --console=plain --stacktrace -Dorg.gradle.jvmargs=-Xmx2g -Dorg.gradle.workers.max=2 :app:testDebugUnitTest :app:assembleDebug > build.log 2>&1
+          GRADLE_STATUS=$?
+          echo "=== GRADLE RESULT: $GRADLE_STATUS ===" >> build.log
 
-      - name: Publish Debug APK Release
+          mkdir -p out
+          cp build.log out/build.log
+          if [ -f app/build/outputs/apk/debug/app-debug.apk ]; then
+            cp app/build/outputs/apk/debug/app-debug.apk out/KotMol-debug.apk
+          fi
+
+          echo "KotMol CI Build Log ($GRADLE_STATUS)" > out/notes.md
+          bash .forgejo/publish-release.sh "v0.1.0-debug" "KotMol Debug Build" out/notes.md out/*
+
+          exit $GRADLE_STATUS
         env:
           FORGEJO_TOKEN: ${{ secrets.FORGEJO_TOKEN || github.token }}
           FORGEJO_API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
-        run: |
-          mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk out/KotMol-debug.apk
-          (cd out && sha256sum * > SHA256SUMS)
-          echo "KotMol Automated Debug Build from commit ${{ github.sha }}" > out/notes.md
-          bash .forgejo/publish-release.sh "v0.1.0-debug" "KotMol Debug Build" out/notes.md out/KotMol-debug.apk out/SHA256SUMS
