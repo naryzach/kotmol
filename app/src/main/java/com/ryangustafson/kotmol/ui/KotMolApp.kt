@@ -32,13 +32,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -109,18 +113,22 @@ fun KotMolApp(viewModel: KotMolViewModel) {
     val filterWaters by viewModel.filterWaters.collectAsState()
     val filterHydrogens by viewModel.filterHydrogens.collectAsState()
     val filterLigands by viewModel.filterLigands.collectAsState()
+    val filterSideChains by viewModel.filterSideChains.collectAsState()
     val depthCueing by viewModel.depthCueing.collectAsState()
     val autoSpin by viewModel.autoSpin.collectAsState()
+    val userNotes by viewModel.userNotes.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val statusMessage by viewModel.statusMessage.collectAsState()
     val currentSampleIdx by viewModel.currentSampleIndex.collectAsState()
 
     var surfaceViewRef by remember { mutableStateOf<MolecularSurfaceView?>(null) }
+    var showTopActionMenu by remember { mutableStateOf(false) }
     var showFetchDialog by remember { mutableStateOf(false) }
     var showSampleMenu by remember { mutableStateOf(false) }
-    var showSettingsSheet by remember { mutableStateOf(false) }
+    var showAnnotationSheet by remember { mutableStateOf(false) }
     var pdbQueryInput by remember { mutableStateOf("") }
     var isBottomMenuExpanded by remember { mutableStateOf(true) }
+    var isExtraSettingsExpanded by remember { mutableStateOf(false) }
 
     // System File Picker (SAF)
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -158,6 +166,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
         filterWaters,
         filterHydrogens,
         filterLigands,
+        filterSideChains,
         depthCueing,
         autoSpin
     ) {
@@ -169,6 +178,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
             view.renderer.setFilterWaters(filterWaters)
             view.renderer.setFilterHydrogens(filterHydrogens)
             view.renderer.setFilterLigands(filterLigands)
+            view.renderer.setFilterSideChains(filterSideChains)
             view.renderer.depthCueing = depthCueing
             view.isAutoSpinning = autoSpin
             view.requestRender()
@@ -198,6 +208,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                     view.renderer.setFilterWaters(filterWaters)
                     view.renderer.setFilterHydrogens(filterHydrogens)
                     view.renderer.setFilterLigands(filterLigands)
+                    view.renderer.setFilterSideChains(filterSideChains)
                     view.renderer.depthCueing = depthCueing
                     view.isAutoSpinning = autoSpin
                     view.onSingleTapListener = {
@@ -209,7 +220,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
             modifier = Modifier.fillMaxSize()
         )
 
-        // --- 2. Floating Top Bar ---
+        // --- 2. Minimalist Space-Saving Top Bar ---
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -218,178 +229,195 @@ fun KotMolApp(viewModel: KotMolViewModel) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // App Logo & Molecule ID Badge
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Slate900.copy(alpha = 0.88f))
-                    .border(1.dp, Slate700, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    text = "⬢",
-                    color = Cyan400,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "KotMol",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(
+            // Left Cluster: App Logo, Molecule Badge & Subtle Annotation Button
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Molecule Badge
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Cyan500.copy(alpha = 0.2f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Slate900.copy(alpha = 0.88f))
+                        .border(1.dp, Slate700, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = molecule.id,
+                        text = "⬢",
                         color = Cyan400,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = FontFamily.Monospace
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "KotMol",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Cyan500.copy(alpha = 0.2f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = molecule.id,
+                            color = Cyan400,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                // Subtle Annotation Button
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Slate900.copy(alpha = 0.88f))
+                        .border(1.dp, Slate700, RoundedCornerShape(12.dp))
+                        .clickable { showAnnotationSheet = true }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Notes,
+                        contentDescription = "Annotations & Notes",
+                        tint = Cyan400,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "Annotate",
+                        color = Slate400,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
                     )
                 }
             }
 
-            // Quick Actions Cluster
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Slate900.copy(alpha = 0.88f))
-                    .border(1.dp, Slate700, RoundedCornerShape(12.dp))
-                    .padding(2.dp)
-            ) {
-                // Open Local File
-                IconButton(
-                    onClick = {
-                        filePickerLauncher.launch(
-                            arrayOf(
-                                "*/*",
-                                "chemical/*",
-                                "text/*",
-                                "application/octet-stream"
-                            )
-                        )
-                    },
-                    modifier = Modifier.size(36.dp)
+            // Right Cluster: Single Dropdown Action Button that unfolds all actions
+            Box {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Slate900.copy(alpha = 0.88f))
+                        .border(1.dp, Slate700, RoundedCornerShape(12.dp))
+                        .clickable { showTopActionMenu = true }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
+                    Text(
+                        text = "Actions",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
                     Icon(
-                        imageVector = Icons.Default.FolderOpen,
-                        contentDescription = "Open PDB File",
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = "Show Actions",
                         tint = Cyan400,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
-                // Sample Molecules Dropdown
-                Box {
-                    IconButton(
-                        onClick = { showSampleMenu = true },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.List,
-                            contentDescription = "Sample Molecules",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
+                DropdownMenu(
+                    expanded = showTopActionMenu,
+                    onDismissRequest = { showTopActionMenu = false },
+                    modifier = Modifier.background(Slate800)
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Open Local PDB...", color = Color.White, fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null, tint = Cyan400, modifier = Modifier.size(18.dp)) },
+                        onClick = {
+                            showTopActionMenu = false
+                            filePickerLauncher.launch(arrayOf("*/*", "chemical/*", "text/*", "application/octet-stream"))
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Fetch from wwPDB / RCSB...", color = Color.White, fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Default.CloudDownload, contentDescription = null, tint = Cyan400, modifier = Modifier.size(18.dp)) },
+                        onClick = {
+                            showTopActionMenu = false
+                            showFetchDialog = true
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Sample Structures...", color = Color.White, fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Default.List, contentDescription = null, tint = Cyan400, modifier = Modifier.size(18.dp)) },
+                        onClick = {
+                            showTopActionMenu = false
+                            showSampleMenu = true
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (autoSpin) "Stop Auto-Spin" else "Start Auto-Spin",
+                                color = if (autoSpin) Cyan400 else Color.White,
+                                fontSize = 13.sp
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.RotateRight,
+                                contentDescription = null,
+                                tint = if (autoSpin) Cyan400 else Slate400,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = {
+                            viewModel.toggleAutoSpin()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Reset Camera View", color = Color.White, fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null, tint = Slate400, modifier = Modifier.size(18.dp)) },
+                        onClick = {
+                            showTopActionMenu = false
+                            surfaceViewRef?.renderer?.resetCamera()
+                            surfaceViewRef?.requestRender()
+                        }
+                    )
+                }
+
+                // Sample Submenu
+                DropdownMenu(
+                    expanded = showSampleMenu,
+                    onDismissRequest = { showSampleMenu = false },
+                    modifier = Modifier.background(Slate800)
+                ) {
+                    SampleMolecules.SAMPLES.forEachIndexed { idx, sample ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(
+                                        text = sample.name,
+                                        color = if (idx == currentSampleIdx) Cyan400 else Color.White,
+                                        fontWeight = if (idx == currentSampleIdx) FontWeight.Bold else FontWeight.Normal,
+                                        fontSize = 13.sp
+                                    )
+                                    Text(
+                                        text = sample.description,
+                                        color = Slate400,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            },
+                            onClick = {
+                                showSampleMenu = false
+                                viewModel.loadSample(context, idx)
+                            }
                         )
                     }
-
-                    DropdownMenu(
-                        expanded = showSampleMenu,
-                        onDismissRequest = { showSampleMenu = false },
-                        modifier = Modifier.background(Slate800)
-                    ) {
-                        SampleMolecules.SAMPLES.forEachIndexed { idx, sample ->
-                            DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Text(
-                                            text = sample.name,
-                                            color = if (idx == currentSampleIdx) Cyan400 else Color.White,
-                                            fontWeight = if (idx == currentSampleIdx) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                        Text(
-                                            text = sample.description,
-                                            color = Slate400,
-                                            fontSize = 11.sp
-                                        )
-                                    }
-                                },
-                                onClick = {
-                                    showSampleMenu = false
-                                    viewModel.loadSample(context, idx)
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // RCSB Cloud Fetch
-                IconButton(
-                    onClick = { showFetchDialog = true },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CloudDownload,
-                        contentDescription = "Fetch RCSB PDB",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                // Auto-Spin Turntable Toggle
-                IconButton(
-                    onClick = { viewModel.toggleAutoSpin() },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.RotateRight,
-                        contentDescription = "Auto Spin Turntable",
-                        tint = if (autoSpin) Cyan400 else Slate400,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                // OxideMol Visualization Options Sheet
-                IconButton(
-                    onClick = { showSettingsSheet = true },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Tune,
-                        contentDescription = "Visualization Options",
-                        tint = Color(0xFFC084FC),
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                // Reset Camera View
-                IconButton(
-                    onClick = {
-                        surfaceViewRef?.renderer?.resetCamera()
-                        surfaceViewRef?.requestRender()
-                    },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = "Reset Camera View",
-                        tint = Slate400,
-                        modifier = Modifier.size(20.dp)
-                    )
                 }
             }
         }
 
-        // --- 3. Collapsible Bottom HUD ---
+        // --- 3. Collapsible Bottom HUD with Integrated Settings Dropdown ---
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -406,11 +434,13 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
-                    color = Slate900.copy(alpha = 0.93f),
+                    color = Slate900.copy(alpha = 0.94f),
                     border = androidx.compose.foundation.BorderStroke(1.dp, Slate700)
                 ) {
                     Column(
-                        modifier = Modifier.padding(14.dp)
+                        modifier = Modifier
+                            .padding(14.dp)
+                            .verticalScroll(rememberScrollState())
                     ) {
                         // Title row (clickable to collapse)
                         Row(
@@ -435,7 +465,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
 
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = "Tap canvas to hide",
+                                    text = "Tap to hide",
                                     color = Slate400,
                                     fontSize = 10.sp,
                                     modifier = Modifier.padding(end = 4.dp)
@@ -471,7 +501,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Representation Selector
+                        // Representation Selector (Ribbon first!)
                         Text(
                             text = "REPRESENTATION",
                             color = Slate400,
@@ -508,46 +538,70 @@ fun KotMolApp(viewModel: KotMolViewModel) {
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Color Scheme Selector
+                        // Quick Toggles: Sidechains & Waters
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "COLOR SCHEME",
+                                text = "COLOR & STRUCTURE",
                                 color = Slate400,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.sp
                             )
 
-                            // Quick Filter Waters
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (filterWaters) Cyan500.copy(alpha = 0.2f) else Slate800)
-                                    .border(1.dp, if (filterWaters) Cyan400 else Slate700, RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
-                                TextButton(
-                                    onClick = { viewModel.toggleFilterWaters() },
-                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-                                    modifier = Modifier.height(22.dp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                // Sidechains Toggle
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (!filterSideChains) Cyan500.copy(alpha = 0.2f) else Slate800)
+                                        .border(1.dp, if (!filterSideChains) Cyan400 else Slate700, RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.WaterDrop,
-                                        contentDescription = "Filter Waters",
-                                        tint = if (filterWaters) Cyan400 else Slate400,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text(
-                                        text = if (filterWaters) "Waters Hidden" else "Strip Waters",
-                                        fontSize = 10.sp,
-                                        color = if (filterWaters) Cyan400 else Slate400
-                                    )
+                                    TextButton(
+                                        onClick = { viewModel.toggleFilterSideChains() },
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                                        modifier = Modifier.height(22.dp)
+                                    ) {
+                                        Text(
+                                            text = if (!filterSideChains) "Sidechains ON" else "Sidechains OFF",
+                                            fontSize = 10.sp,
+                                            color = if (!filterSideChains) Cyan400 else Slate400
+                                        )
+                                    }
+                                }
+
+                                // Waters Toggle
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (filterWaters) Cyan500.copy(alpha = 0.2f) else Slate800)
+                                        .border(1.dp, if (filterWaters) Cyan400 else Slate700, RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    TextButton(
+                                        onClick = { viewModel.toggleFilterWaters() },
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                                        modifier = Modifier.height(22.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.WaterDrop,
+                                            contentDescription = "Filter Waters",
+                                            tint = if (filterWaters) Cyan400 else Slate400,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text(
+                                            text = if (filterWaters) "Waters Hidden" else "Strip Waters",
+                                            fontSize = 10.sp,
+                                            color = if (filterWaters) Cyan400 else Slate400
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -576,6 +630,108 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                                         borderColor = if (colorScheme == scheme) Color(0xFFC084FC) else Slate700
                                     )
                                 )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Extra Settings Accordion / Dropdown inside Bottom Menu
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Slate800,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Slate700),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { isExtraSettingsExpanded = !isExtraSettingsExpanded }
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Default.Tune,
+                                            contentDescription = null,
+                                            tint = Cyan400,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "More Display & Curation Settings",
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (isExtraSettingsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = Cyan400,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+
+                                AnimatedVisibility(visible = isExtraSettingsExpanded) {
+                                    Column(modifier = Modifier.padding(top = 8.dp)) {
+                                        SettingsSwitchRow(
+                                            title = "Strip Hydrogens",
+                                            subtitle = "Hide hydrogen atoms for cleaner backbone overview",
+                                            checked = filterHydrogens,
+                                            onCheckedChange = { viewModel.toggleFilterHydrogens() }
+                                        )
+                                        SettingsSwitchRow(
+                                            title = "Strip Ligands / Heteroatoms",
+                                            subtitle = "Hide non-polymer ligands, ions, and cofactors",
+                                            checked = filterLigands,
+                                            onCheckedChange = { viewModel.toggleFilterLigands() }
+                                        )
+                                        SettingsSwitchRow(
+                                            title = "Depth Cueing (Distance Fog)",
+                                            subtitle = "Atmospheric attenuation to enhance 3D depth perception",
+                                            checked = depthCueing,
+                                            onCheckedChange = { viewModel.toggleDepthCueing() }
+                                        )
+
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text(
+                                            text = "BACKGROUND CANVAS THEME",
+                                            color = Slate400,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.sp
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            BackgroundTheme.entries.forEach { theme ->
+                                                FilterChip(
+                                                    selected = backgroundTheme == theme,
+                                                    onClick = { viewModel.setBackgroundTheme(theme) },
+                                                    label = { Text(theme.displayName, fontSize = 11.sp) },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = Cyan500.copy(alpha = 0.25f),
+                                                        selectedLabelColor = Cyan400,
+                                                        containerColor = Slate900,
+                                                        labelColor = Slate400
+                                                    ),
+                                                    border = FilterChipDefaults.filterChipBorder(
+                                                        enabled = true,
+                                                        selected = backgroundTheme == theme,
+                                                        borderColor = if (backgroundTheme == theme) Cyan400 else Slate700
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -640,11 +796,16 @@ fun KotMolApp(viewModel: KotMolViewModel) {
             }
         }
 
-        // --- 4. OxideMol Visualization Options Modal Sheet ---
-        if (showSettingsSheet) {
+        // --- 4. Molecular Annotations Sheet ---
+        if (showAnnotationSheet) {
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            var currentNotesText by remember { mutableStateOf(userNotes) }
+
             ModalBottomSheet(
-                onDismissRequest = { showSettingsSheet = false },
+                onDismissRequest = {
+                    viewModel.setUserNotes(currentNotesText)
+                    showAnnotationSheet = false
+                },
                 sheetState = sheetState,
                 containerColor = Slate900,
                 dragHandle = null
@@ -655,7 +816,6 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                         .padding(20.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    // Header
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -663,137 +823,158 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.Tune,
+                                imageVector = Icons.Default.Notes,
                                 contentDescription = null,
                                 tint = Cyan400,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "OxideMol Visualization Options",
+                                text = "Annotations & Structural Insights",
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp
+                                fontSize = 15.sp
                             )
                         }
-                        TextButton(onClick = { showSettingsSheet = false }) {
+                        TextButton(
+                            onClick = {
+                                viewModel.setUserNotes(currentNotesText)
+                                showAnnotationSheet = false
+                            }
+                        ) {
                             Text("Done", color = Cyan400, fontWeight = FontWeight.Bold)
                         }
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Curation & Filters Section
+                    // Disulfide Bridges Detection
                     Text(
-                        text = "STRUCTURE CURATION & FILTERS",
+                        text = "DETECTED DISULFIDE BRIDGES (S-S)",
                         color = Slate400,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Slate800,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Slate700),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                            SettingsSwitchRow(
-                                title = "Strip Water Molecules",
-                                subtitle = "Hide solvent HOH and crystallization waters",
-                                checked = filterWaters,
-                                onCheckedChange = { viewModel.toggleFilterWaters() }
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            SettingsSwitchRow(
-                                title = "Strip Hydrogens",
-                                subtitle = "Hide hydrogen atoms for cleaner structural overview",
-                                checked = filterHydrogens,
-                                onCheckedChange = { viewModel.toggleFilterHydrogens() }
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            SettingsSwitchRow(
-                                title = "Strip Ligands / Heteroatoms",
-                                subtitle = "Hide non-polymer ligands and ions",
-                                checked = filterLigands,
-                                onCheckedChange = { viewModel.toggleFilterLigands() }
-                            )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    if (molecule.disulfideBonds.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            molecule.disulfideBonds.forEach { ds ->
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Slate800,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Slate700),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "CYS ${ds.cys1Seq} (SG) — CYS ${ds.cys2Seq} (SG)",
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Text(
+                                            text = "${String.format("%.2f", ds.distance)} Å",
+                                            color = Cyan400,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
+                                }
+                            }
                         }
+                    } else {
+                        Text(
+                            text = "No covalent disulfide bonds (1.8 - 2.5 Å) detected in this structure.",
+                            color = Slate400,
+                            fontSize = 12.sp
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Visual Effects & Animation
+                    // Secondary Structure Composition
                     Text(
-                        text = "RENDER & ENVIRONMENT",
+                        text = "SECONDARY STRUCTURE COMPOSITION",
                         color = Slate400,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Slate800,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Slate700),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                            SettingsSwitchRow(
-                                title = "Depth Cueing (Distance Fog)",
-                                subtitle = "Simulate 3D atmospheric depth attenuation",
-                                checked = depthCueing,
-                                onCheckedChange = { viewModel.toggleDepthCueing() }
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            SettingsSwitchRow(
-                                title = "Auto-Spin Turntable",
-                                subtitle = "Smooth 60 FPS continuous Y-axis rotation",
-                                checked = autoSpin,
-                                onCheckedChange = { viewModel.toggleAutoSpin() }
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Background Canvas Theme
-                    Text(
-                        text = "BACKGROUND CANVAS THEME",
-                        color = Slate400,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        BackgroundTheme.entries.forEach { theme ->
-                            FilterChip(
-                                selected = backgroundTheme == theme,
-                                onClick = { viewModel.setBackgroundTheme(theme) },
-                                label = { Text(theme.displayName, fontSize = 12.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Cyan500.copy(alpha = 0.25f),
-                                    selectedLabelColor = Cyan400,
-                                    containerColor = Slate800,
-                                    labelColor = Slate400
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = backgroundTheme == theme,
-                                    borderColor = if (backgroundTheme == theme) Cyan400 else Slate700
-                                )
-                            )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Slate800,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Slate700),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(text = "α-Helices", color = Color(0xFFF43F5E), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text(text = "${molecule.helixResidueCount} residues", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Slate800,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Slate700),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(text = "β-Sheets", color = Color(0xFFF59E0B), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text(text = "${molecule.sheetResidueCount} residues", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Slate800,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Slate700),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(text = "Total Residues", color = Cyan400, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text(text = "${molecule.totalResidues}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // User Notes Field
+                    Text(
+                        text = "CUSTOM OBSERVATIONS & NOTES",
+                        color = Slate400,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = currentNotesText,
+                        onValueChange = { currentNotesText = it },
+                        placeholder = { Text("Record notes on active site, ligand binding, disulfide bridges...", color = Slate400, fontSize = 12.sp) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = Cyan400,
+                            unfocusedBorderColor = Slate700,
+                            focusedContainerColor = Slate800,
+                            unfocusedContainerColor = Slate800
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(110.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(20.dp))
                 }
             }
         }
@@ -939,13 +1120,13 @@ private fun SettingsSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            Text(text = subtitle, color = Slate400, fontSize = 11.sp)
+            Text(text = title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(text = subtitle, color = Slate400, fontSize = 10.sp)
         }
         Switch(
             checked = checked,

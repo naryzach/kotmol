@@ -4,7 +4,7 @@ import android.content.Context
 import android.opengl.GLSurfaceView
 import android.view.GestureDetector
 import android.view.MotionEvent
-import android.view.ScaleGestureDetector
+import kotlin.math.sqrt
 
 class MolecularSurfaceView(context: Context) : GLSurfaceView(context) {
 
@@ -24,51 +24,8 @@ class MolecularSurfaceView(context: Context) : GLSurfaceView(context) {
     private var lastSingleTouchY = 0f
     private var lastFocusX = 0f
     private var lastFocusY = 0f
-    private var isPinching = false
-
-    private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
-            isPinching = true
-            lastFocusX = detector.focusX
-            lastFocusY = detector.focusY
-            return true
-        }
-
-        override fun onScale(detector: ScaleGestureDetector): Boolean {
-            val focusX = detector.focusX
-            val focusY = detector.focusY
-
-            // 1:1 exact pixel translation matching finger movement
-            val dx = focusX - lastFocusX
-            val dy = focusY - lastFocusY
-
-            val unitsPerPixel = renderer.getWorldUnitsPerPixel()
-            renderer.panX += dx * unitsPerPixel
-            renderer.panY -= dy * unitsPerPixel
-
-            // Smooth pinch zoom scaling: boost inward pinch travel so zooming out doesn't stop
-            val factor = detector.scaleFactor
-            if (factor > 0f) {
-                val adjustedFactor = if (factor < 1.0f) {
-                    1.0f - (1.0f - factor) * 1.75f
-                } else {
-                    1.0f + (factor - 1.0f) * 1.25f
-                }.coerceIn(0.1f, 3.0f)
-
-                renderer.zoom = (renderer.zoom * adjustedFactor).coerceIn(0.015f, 60.0f)
-            }
-
-            lastFocusX = focusX
-            lastFocusY = focusY
-
-            requestRender()
-            return true
-        }
-
-        override fun onScaleEnd(detector: ScaleGestureDetector) {
-            isPinching = false
-        }
-    })
+    private var lastSpan = 0f
+    private var isMultiTouch = false
 
     private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
@@ -91,23 +48,74 @@ class MolecularSurfaceView(context: Context) : GLSurfaceView(context) {
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         gestureDetector.onTouchEvent(event)
-        scaleDetector.onTouchEvent(event)
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                isMultiTouch = false
                 lastSingleTouchX = event.x
                 lastSingleTouchY = event.y
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (event.pointerCount >= 2) {
-                    lastFocusX = (event.getX(0) + event.getX(1)) * 0.5f
-                    lastFocusY = (event.getY(0) + event.getY(1)) * 0.5f
+                    isMultiTouch = true
+                    val x0 = event.getX(0)
+                    val y0 = event.getY(0)
+                    val x1 = event.getX(1)
+                    val y1 = event.getY(1)
+
+                    lastFocusX = (x0 + x1) * 0.5f
+                    lastFocusY = (y0 + y1) * 0.5f
+
+                    val dx = x0 - x1
+                    val dy = y0 - y1
+                    lastSpan = sqrt(dx * dx + dy * dy).coerceAtLeast(1.0f)
                 }
             }
 
             MotionEvent.ACTION_MOVE -> {
-                if (event.pointerCount == 1 && !isPinching) {
+                if (event.pointerCount >= 2 && isMultiTouch) {
+                    val x0 = event.getX(0)
+                    val y0 = event.getY(0)
+                    val x1 = event.getX(1)
+                    val y1 = event.getY(1)
+
+                    val curFocusX = (x0 + x1) * 0.5f
+                    val curFocusY = (y0 + y1) * 0.5f
+
+                    // 1:1 Translation Tracking (Exact physical pixel matching)
+                    val panDx = curFocusX - lastFocusX
+                    val panDy = curFocusY - lastFocusY
+
+                    val unitsPerPixel = renderer.getWorldUnitsPerPixel()
+                    renderer.panX += panDx * unitsPerPixel
+                    renderer.panY -= panDy * unitsPerPixel
+
+                    // Continuous Pinch Zoom without artificial OS min-span thresholds
+                    val dx = x0 - x1
+                    val dy = y0 - y1
+                    val curSpan = sqrt(dx * dx + dy * dy).coerceAtLeast(1.0f)
+
+                    if (lastSpan > 5.0f && curSpan > 5.0f) {
+                        val ratio = curSpan / lastSpan
+                        if (ratio > 0f) {
+                            val factor = if (ratio < 1.0f) {
+                                // Boost inward travel so zooming out is rapid and doesn't stall
+                                1.0f - (1.0f - ratio) * 1.6f
+                            } else {
+                                1.0f + (ratio - 1.0f) * 1.3f
+                            }.coerceIn(0.1f, 3.0f)
+
+                            renderer.zoom = (renderer.zoom * factor).coerceIn(0.01f, 80.0f)
+                        }
+                    }
+
+                    lastFocusX = curFocusX
+                    lastFocusY = curFocusY
+                    lastSpan = curSpan
+                    requestRender()
+
+                } else if (event.pointerCount == 1 && !isMultiTouch) {
                     // Single finger: 3D orbit rotate
                     val dx = event.x - lastSingleTouchX
                     val dy = event.y - lastSingleTouchY
@@ -118,31 +126,22 @@ class MolecularSurfaceView(context: Context) : GLSurfaceView(context) {
 
                     lastSingleTouchX = event.x
                     lastSingleTouchY = event.y
-                } else if (event.pointerCount >= 2 && !isPinching) {
-                    // Two fingers before scale threshold or after scale: 1:1 translation
-                    val curFocusX = (event.getX(0) + event.getX(1)) * 0.5f
-                    val curFocusY = (event.getY(0) + event.getY(1)) * 0.5f
-
-                    val dx = curFocusX - lastFocusX
-                    val dy = curFocusY - lastFocusY
-
-                    val unitsPerPixel = renderer.getWorldUnitsPerPixel()
-                    renderer.panX += dx * unitsPerPixel
-                    renderer.panY -= dy * unitsPerPixel
-                    requestRender()
-
-                    lastFocusX = curFocusX
-                    lastFocusY = curFocusY
                 }
             }
 
             MotionEvent.ACTION_POINTER_UP -> {
+                // One finger lifted: anchor remaining finger to prevent orbit jumping
                 val liftingIndex = event.actionIndex
                 val remainingIndex = if (liftingIndex == 0) 1 else 0
                 if (event.pointerCount > 1) {
                     lastSingleTouchX = event.getX(remainingIndex)
                     lastSingleTouchY = event.getY(remainingIndex)
                 }
+                isMultiTouch = false
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                isMultiTouch = false
             }
         }
 

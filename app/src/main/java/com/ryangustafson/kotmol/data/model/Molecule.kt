@@ -17,9 +17,16 @@ data class Atom(
     val isSheet: Boolean = false
 ) {
     val isWater: Boolean get() = resName.equals("HOH", ignoreCase = true) || resName.equals("WAT", ignoreCase = true)
-    val isBackbone: Boolean get() = name in listOf("CA", "N", "C", "O")
+    val isBackbone: Boolean get() = name in listOf("CA", "N", "C", "O", "OXT")
     val isAlphaCarbon: Boolean get() = name == "CA"
+    val isSideChain: Boolean get() = !isBackbone && !isWater && !isHetero
 }
+
+data class DisulfideBond(
+    val cys1Seq: Int,
+    val cys2Seq: Int,
+    val distance: Float
+)
 
 data class Bond(
     val atom1Index: Int,
@@ -54,6 +61,29 @@ data class Molecule(
     val minResSeq: Int = atoms.filter { !it.isHetero }.minOfOrNull { it.resSeq } ?: 1
     val maxResSeq: Int = atoms.filter { !it.isHetero }.maxOfOrNull { it.resSeq } ?: 100
 
+    val disulfideBonds: List<DisulfideBond> by lazy {
+        val cysSgAtoms = atoms.filter { it.resName.equals("CYS", ignoreCase = true) && it.name == "SG" }
+        val results = mutableListOf<DisulfideBond>()
+        for (i in 0 until cysSgAtoms.size) {
+            for (j in i + 1 until cysSgAtoms.size) {
+                val a1 = cysSgAtoms[i]
+                val a2 = cysSgAtoms[j]
+                val dx = a1.x - a2.x
+                val dy = a1.y - a2.y
+                val dz = a1.z - a2.z
+                val dist = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+                if (dist in 1.8f..2.5f) {
+                    results.add(DisulfideBond(a1.resSeq, a2.resSeq, dist))
+                }
+            }
+        }
+        results
+    }
+
+    val helixResidueCount: Int get() = atoms.filter { it.isAlphaCarbon && it.isHelix }.size
+    val sheetResidueCount: Int get() = atoms.filter { it.isAlphaCarbon && it.isSheet }.size
+    val totalResidues: Int get() = atoms.filter { it.isAlphaCarbon }.size
+
     companion object {
         val EMPTY = Molecule(
             id = "EMPTY",
@@ -84,6 +114,7 @@ data class Molecule(
 }
 
 enum class Representation(val displayName: String) {
+    RIBBON("Ribbon (Cartoon)"),
     BALL_AND_STICK("Ball & Stick"),
     SPACEFILL("Spacefill (vdW)"),
     STICKS("Sticks"),

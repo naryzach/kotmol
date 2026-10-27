@@ -40,6 +40,12 @@ class KotMolViewModel : ViewModel() {
     private val _filterLigands = MutableStateFlow(false)
     val filterLigands: StateFlow<Boolean> = _filterLigands.asStateFlow()
 
+    private val _filterSideChains = MutableStateFlow(false)
+    val filterSideChains: StateFlow<Boolean> = _filterSideChains.asStateFlow()
+
+    private val _userNotes = MutableStateFlow("")
+    val userNotes: StateFlow<String> = _userNotes.asStateFlow()
+
     private val _depthCueing = MutableStateFlow(true)
     val depthCueing: StateFlow<Boolean> = _depthCueing.asStateFlow()
 
@@ -137,6 +143,14 @@ class KotMolViewModel : ViewModel() {
 
     fun toggleFilterLigands() {
         _filterLigands.value = !_filterLigands.value
+    }
+
+    fun toggleFilterSideChains() {
+        _filterSideChains.value = !_filterSideChains.value
+    }
+
+    fun setUserNotes(notes: String) {
+        _userNotes.value = notes
     }
 
     fun toggleDepthCueing() {

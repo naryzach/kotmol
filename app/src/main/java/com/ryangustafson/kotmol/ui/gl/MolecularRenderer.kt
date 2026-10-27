@@ -14,6 +14,10 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
 
 class MolecularRenderer : GLSurfaceView.Renderer {
 
@@ -51,20 +55,29 @@ class MolecularRenderer : GLSurfaceView.Renderer {
     private var filterWaters: Boolean = false
     private var filterHydrogens: Boolean = false
     private var filterLigands: Boolean = false
+    private var filterSideChains: Boolean = false
 
-    // OpenGL Buffers
+    // OpenGL Buffers - Atoms
     private var atomVertexBuffer: FloatBuffer? = null
     private var atomColorBuffer: FloatBuffer? = null
     private var atomRadiusBuffer: FloatBuffer? = null
     private var atomCount = 0
 
+    // OpenGL Buffers - Bonds
     private var bondVertexBuffer: FloatBuffer? = null
     private var bondColorBuffer: FloatBuffer? = null
     private var bondVertexCount = 0
 
+    // OpenGL Buffers - Ribbon
+    private var ribbonVertexBuffer: FloatBuffer? = null
+    private var ribbonNormalBuffer: FloatBuffer? = null
+    private var ribbonColorBuffer: FloatBuffer? = null
+    private var ribbonVertexCount = 0
+
     // Shader Programs
     private var sphereProgram = 0
     private var lineProgram = 0
+    private var ribbonProgram = 0
 
     // Sphere Shader Locations
     private var uSphereMvpLoc = 0
@@ -90,6 +103,17 @@ class MolecularRenderer : GLSurfaceView.Renderer {
     private var uLineBgColorLoc = 0
     private var aLinePosLoc = 0
     private var aLineColorLoc = 0
+
+    // Ribbon Shader Locations
+    private var uRibbonMvpLoc = 0
+    private var uRibbonMvLoc = 0
+    private var uRibbonFogEnabledLoc = 0
+    private var uRibbonFogNearLoc = 0
+    private var uRibbonFogFarLoc = 0
+    private var uRibbonBgColorLoc = 0
+    private var aRibbonPosLoc = 0
+    private var aRibbonNormalLoc = 0
+    private var aRibbonColorLoc = 0
 
     private var dataNeedsRebuild = false
 
@@ -130,6 +154,13 @@ class MolecularRenderer : GLSurfaceView.Renderer {
     fun setFilterLigands(filter: Boolean) {
         if (filterLigands != filter) {
             filterLigands = filter
+            dataNeedsRebuild = true
+        }
+    }
+
+    fun setFilterSideChains(filter: Boolean) {
+        if (filterSideChains != filter) {
+            filterSideChains = filter
             dataNeedsRebuild = true
         }
     }
@@ -197,7 +228,7 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         }
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-        if (atomCount == 0 && bondVertexCount == 0) return
+        if (atomCount == 0 && bondVertexCount == 0 && ribbonVertexCount == 0) return
 
         // Camera stays at a safe distance outside the molecule bounding sphere
         val cameraDistance = currentMolecule.maxExtent * 2.8f + 10.0f
@@ -222,7 +253,36 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         val fogFar = (cameraDistance + currentMolecule.maxExtent * zoom * 1.5f).coerceAtLeast(fogNear + 5.0f)
         val fogEnabledVal = if (depthCueing) 1.0f else 0.0f
 
-        // 1. Draw Bonds
+        // 1. Draw 3D Ribbon (if Ribbon representation)
+        if (representation == Representation.RIBBON && ribbonVertexCount > 0) {
+            GLES20.glUseProgram(ribbonProgram)
+            GLES20.glUniformMatrix4fv(uRibbonMvpLoc, 1, false, mvpMatrix, 0)
+            GLES20.glUniformMatrix4fv(uRibbonMvLoc, 1, false, mvMatrix, 0)
+            GLES20.glUniform1f(uRibbonFogEnabledLoc, fogEnabledVal)
+            GLES20.glUniform1f(uRibbonFogNearLoc, fogNear)
+            GLES20.glUniform1f(uRibbonFogFarLoc, fogFar)
+            GLES20.glUniform3f(uRibbonBgColorLoc, backgroundTheme.r, backgroundTheme.g, backgroundTheme.b)
+
+            ribbonVertexBuffer?.position(0)
+            GLES20.glEnableVertexAttribArray(aRibbonPosLoc)
+            GLES20.glVertexAttribPointer(aRibbonPosLoc, 3, GLES20.GL_FLOAT, false, 0, ribbonVertexBuffer)
+
+            ribbonNormalBuffer?.position(0)
+            GLES20.glEnableVertexAttribArray(aRibbonNormalLoc)
+            GLES20.glVertexAttribPointer(aRibbonNormalLoc, 3, GLES20.GL_FLOAT, false, 0, ribbonNormalBuffer)
+
+            ribbonColorBuffer?.position(0)
+            GLES20.glEnableVertexAttribArray(aRibbonColorLoc)
+            GLES20.glVertexAttribPointer(aRibbonColorLoc, 4, GLES20.GL_FLOAT, false, 0, ribbonColorBuffer)
+
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, ribbonVertexCount)
+
+            GLES20.glDisableVertexAttribArray(aRibbonPosLoc)
+            GLES20.glDisableVertexAttribArray(aRibbonNormalLoc)
+            GLES20.glDisableVertexAttribArray(aRibbonColorLoc)
+        }
+
+        // 2. Draw Bonds (Lines)
         if (bondVertexCount > 0 && representation != Representation.SPACEFILL) {
             GLES20.glUseProgram(lineProgram)
             GLES20.glUniformMatrix4fv(uLineMvpLoc, 1, false, mvpMatrix, 0)
@@ -244,6 +304,7 @@ class MolecularRenderer : GLSurfaceView.Renderer {
                 Representation.STICKS -> (5.5f * zoom).coerceIn(1.2f, 22.0f)
                 Representation.BACKBONE -> (4.5f * zoom).coerceIn(1.0f, 18.0f)
                 Representation.WIREFRAME -> 2.2f
+                Representation.RIBBON -> (3.5f * zoom).coerceIn(1.0f, 14.0f) // sidechain sticks
                 else -> (3.2f * zoom).coerceIn(0.6f, 14.0f)
             }
             GLES20.glLineWidth(lineWidth)
@@ -253,8 +314,8 @@ class MolecularRenderer : GLSurfaceView.Renderer {
             GLES20.glDisableVertexAttribArray(aLineColorLoc)
         }
 
-        // 2. Draw Atoms (Lit Spheres) - skipped in WIREFRAME
-        if (atomCount > 0 && representation != Representation.WIREFRAME) {
+        // 3. Draw Atoms (Lit Spheres) - skipped in WIREFRAME and RIBBON
+        if (atomCount > 0 && representation != Representation.WIREFRAME && representation != Representation.RIBBON) {
             GLES20.glUseProgram(sphereProgram)
             GLES20.glUniformMatrix4fv(uSphereMvpLoc, 1, false, mvpMatrix, 0)
             GLES20.glUniformMatrix4fv(uSphereMvLoc, 1, false, mvMatrix, 0)
@@ -292,6 +353,7 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         if (rawAtoms.isEmpty()) {
             atomCount = 0
             bondVertexCount = 0
+            ribbonVertexCount = 0
             return
         }
 
@@ -303,15 +365,17 @@ class MolecularRenderer : GLSurfaceView.Renderer {
             if (filterWaters && a.isWater) continue
             if (filterHydrogens && (a.element == Element.HYDROGEN || a.element.symbol == "H")) continue
             if (filterLigands && a.isHetero && !a.isWater) continue
+            if (filterSideChains && a.isSideChain) continue
             if (representation == Representation.BACKBONE && !a.isAlphaCarbon) continue
 
             indexRemap[i] = visibleAtoms.size
             visibleAtoms.add(a)
         }
 
-        atomCount = if (representation == Representation.WIREFRAME) 0 else visibleAtoms.size
+        // Spheres count
+        atomCount = if (representation == Representation.WIREFRAME || representation == Representation.RIBBON) 0 else visibleAtoms.size
 
-        if (visibleAtoms.isNotEmpty() && representation != Representation.WIREFRAME) {
+        if (visibleAtoms.isNotEmpty() && representation != Representation.WIREFRAME && representation != Representation.RIBBON) {
             val posBytes = ByteBuffer.allocateDirect(visibleAtoms.size * 3 * 4).order(ByteOrder.nativeOrder())
             val colBytes = ByteBuffer.allocateDirect(visibleAtoms.size * 4 * 4).order(ByteOrder.nativeOrder())
             val radBytes = ByteBuffer.allocateDirect(visibleAtoms.size * 1 * 4).order(ByteOrder.nativeOrder())
@@ -325,7 +389,7 @@ class MolecularRenderer : GLSurfaceView.Renderer {
                 Representation.SPACEFILL -> 0.95f
                 Representation.STICKS -> 0.18f
                 Representation.BACKBONE -> 0.45f
-                Representation.WIREFRAME -> 0.0f
+                else -> 0.35f
             }
 
             for (a in visibleAtoms) {
@@ -351,6 +415,16 @@ class MolecularRenderer : GLSurfaceView.Renderer {
             atomRadiusBuffer = null
         }
 
+        // Build Ribbon Mesh if RIBBON representation
+        if (representation == Representation.RIBBON) {
+            buildRibbonMesh(visibleAtoms)
+        } else {
+            ribbonVertexBuffer = null
+            ribbonNormalBuffer = null
+            ribbonColorBuffer = null
+            ribbonVertexCount = 0
+        }
+
         // Build Bonds
         val visibleBonds = mutableListOf<Pair<Int, Int>>()
         if (representation == Representation.BACKBONE) {
@@ -364,6 +438,22 @@ class MolecularRenderer : GLSurfaceView.Renderer {
                     val dist = dx * dx + dy * dy + dz * dz
                     if (dist < 25.0f) {
                         visibleBonds.add(i to (i + 1))
+                    }
+                }
+            }
+        } else if (representation == Representation.RIBBON) {
+            // In ribbon mode: draw only sidechain bonds if sidechains are enabled
+            if (!filterSideChains) {
+                for (bond in currentMolecule.bonds) {
+                    val a1 = rawAtoms[bond.atom1Index]
+                    val a2 = rawAtoms[bond.atom2Index]
+                    // If either atom is a sidechain or connects to alpha carbon
+                    if (a1.isSideChain || a2.isSideChain) {
+                        val i1 = indexRemap[bond.atom1Index]
+                        val i2 = indexRemap[bond.atom2Index]
+                        if (i1 != -1 && i2 != -1) {
+                            visibleBonds.add(i1 to i2)
+                        }
                     }
                 }
             }
@@ -415,6 +505,186 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         }
     }
 
+    private fun buildRibbonMesh(visibleAtoms: List<Atom>) {
+        val caAtoms = visibleAtoms.filter { it.isAlphaCarbon }
+        if (caAtoms.size < 2) {
+            ribbonVertexCount = 0
+            return
+        }
+
+        val chainGroups = caAtoms.groupBy { it.chainId }
+        val triangleVerts = mutableListOf<Float>()
+        val triangleNorms = mutableListOf<Float>()
+        val triangleCols = mutableListOf<Float>()
+
+        for ((_, chainAtoms) in chainGroups) {
+            if (chainAtoms.size < 2) continue
+
+            // Filter into continuous segments
+            val segments = mutableListOf<List<Atom>>()
+            var currentSeg = mutableListOf(chainAtoms[0])
+
+            for (k in 1 until chainAtoms.size) {
+                val prev = chainAtoms[k - 1]
+                val curr = chainAtoms[k]
+                val dx = curr.x - prev.x
+                val dy = curr.y - prev.y
+                val dz = curr.z - prev.z
+                val distSq = dx * dx + dy * dy + dz * dz
+                if (curr.resSeq - prev.resSeq in 1..2 && distSq < 25.0f) {
+                    currentSeg.add(curr)
+                } else {
+                    if (currentSeg.size >= 2) segments.add(currentSeg)
+                    currentSeg = mutableListOf(curr)
+                }
+            }
+            if (currentSeg.size >= 2) segments.add(currentSeg)
+
+            // Generate Catmull-Rom Ribbon Spline for each segment
+            for (seg in segments) {
+                val n = seg.size
+                val stepsPerResidue = 3
+
+                var prevLeft: FloatArray? = null
+                var prevRight: FloatArray? = null
+                var prevNorm: FloatArray? = null
+                var prevCol: Triple<Float, Float, Float>? = null
+
+                for (i in 0 until n - 1) {
+                    val p0 = seg[max(0, i - 1)]
+                    val p1 = seg[i]
+                    val p2 = seg[i + 1]
+                    val p3 = seg[min(n - 1, i + 2)]
+
+                    val width = when {
+                        p1.isHelix -> 2.2f
+                        p1.isSheet -> 1.9f
+                        else -> 0.75f
+                    }
+                    val halfW = width * 0.5f
+                    val col = calculateAtomColor(p1)
+
+                    for (s in 0..stepsPerResidue) {
+                        val t = s.toFloat() / stepsPerResidue
+                        // Catmull-Rom position
+                        val qx = catmullRom(p0.x, p1.x, p2.x, p3.x, t)
+                        val qy = catmullRom(p0.y, p1.y, p2.y, p3.y, t)
+                        val qz = catmullRom(p0.z, p1.z, p2.z, p3.z, t)
+
+                        // Tangent
+                        val tNext = min(1.0f, t + 0.05f)
+                        val tx = catmullRom(p0.x, p1.x, p2.x, p3.x, tNext) - qx
+                        val ty = catmullRom(p0.y, p1.y, p2.y, p3.y, tNext) - qy
+                        val tz = catmullRom(p0.z, p1.z, p2.z, p3.z, tNext) - qz
+                        val tLen = sqrt(tx * tx + ty * ty + tz * tz).coerceAtLeast(0.001f)
+                        val tanX = tx / tLen
+                        val tanY = ty / tLen
+                        val tanZ = tz / tLen
+
+                        // Reference Up vector
+                        val upX = if (abs(tanY) < 0.9f) 0.0f else 1.0f
+                        val upY = if (abs(tanY) < 0.9f) 1.0f else 0.0f
+                        val upZ = 0.0f
+
+                        // Binormal = Tangent x Up
+                        var bx = tanY * upZ - tanZ * upY
+                        var by = tanZ * upX - tanX * upZ
+                        var bz = tanX * upY - tanY * upX
+                        val bLen = sqrt(bx * bx + by * by + bz * bz).coerceAtLeast(0.001f)
+                        bx /= bLen; by /= bLen; bz /= bLen
+
+                        // Normal = Binormal x Tangent
+                        var nx = by * tanZ - bz * tanY
+                        var ny = bz * tanX - bx * tanZ
+                        var nz = bx * tanY - by * tanX
+                        val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.001f)
+                        nx /= nLen; ny /= nLen; nz /= nLen
+
+                        val curLeft = floatArrayOf(qx - bx * halfW, qy - by * halfW, qz - bz * halfW)
+                        val curRight = floatArrayOf(qx + bx * halfW, qy + by * halfW, qz + bz * halfW)
+                        val curNorm = floatArrayOf(nx, ny, nz)
+
+                        if (prevLeft != null && prevRight != null && prevNorm != null && prevCol != null) {
+                            // Triangle 1: prevLeft, prevRight, curLeft
+                            addTriangle(
+                                triangleVerts, triangleNorms, triangleCols,
+                                prevLeft, prevRight, curLeft,
+                                prevNorm, prevNorm, curNorm,
+                                prevCol, prevCol, col
+                            )
+                            // Triangle 2: prevRight, curRight, curLeft
+                            addTriangle(
+                                triangleVerts, triangleNorms, triangleCols,
+                                prevRight, curRight, curLeft,
+                                prevNorm, curNorm, curNorm,
+                                prevCol, col, col
+                            )
+                        }
+
+                        prevLeft = curLeft
+                        prevRight = curRight
+                        prevNorm = curNorm
+                        prevCol = col
+                    }
+                }
+            }
+        }
+
+        ribbonVertexCount = triangleVerts.size / 3
+        if (ribbonVertexCount > 0) {
+            val vBuf = ByteBuffer.allocateDirect(triangleVerts.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            val nBuf = ByteBuffer.allocateDirect(triangleNorms.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            val cBuf = ByteBuffer.allocateDirect(triangleCols.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+
+            triangleVerts.forEach { vBuf.put(it) }
+            triangleNorms.forEach { nBuf.put(it) }
+            triangleCols.forEach { cBuf.put(it) }
+
+            ribbonVertexBuffer = vBuf
+            ribbonNormalBuffer = nBuf
+            ribbonColorBuffer = cBuf
+        } else {
+            ribbonVertexBuffer = null
+            ribbonNormalBuffer = null
+            ribbonColorBuffer = null
+        }
+    }
+
+    private fun addTriangle(
+        verts: MutableList<Float>,
+        norms: MutableList<Float>,
+        cols: MutableList<Float>,
+        p1: FloatArray, p2: FloatArray, p3: FloatArray,
+        n1: FloatArray, n2: FloatArray, n3: FloatArray,
+        c1: Triple<Float, Float, Float>, c2: Triple<Float, Float, Float>, c3: Triple<Float, Float, Float>
+    ) {
+        // Vertex 1
+        verts.add(p1[0]); verts.add(p1[1]); verts.add(p1[2])
+        norms.add(n1[0]); norms.add(n1[1]); norms.add(n1[2])
+        cols.add(c1.first); cols.add(c1.second); cols.add(c1.third); cols.add(1.0f)
+
+        // Vertex 2
+        verts.add(p2[0]); verts.add(p2[1]); verts.add(p2[2])
+        norms.add(n2[0]); norms.add(n2[1]); norms.add(n2[2])
+        cols.add(c2.first); cols.add(c2.second); cols.add(c2.third); cols.add(1.0f)
+
+        // Vertex 3
+        verts.add(p3[0]); verts.add(p3[1]); verts.add(p3[2])
+        norms.add(n3[0]); norms.add(n3[1]); norms.add(n3[2])
+        cols.add(c3.first); cols.add(c3.second); cols.add(c3.third); cols.add(1.0f)
+    }
+
+    private fun catmullRom(p0: Float, p1: Float, p2: Float, p3: Float, t: Float): Float {
+        val t2 = t * t
+        val t3 = t2 * t
+        return 0.5f * (
+            (2.0f * p1) +
+            (-p0 + p2) * t +
+            (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * t2 +
+            (-p0 + 3.0f * p1 - 3.0f * p2 + p3) * t3
+        )
+    }
+
     private fun calculateAtomColor(a: Atom): Triple<Float, Float, Float> {
         return when (colorScheme) {
             ColorScheme.CPK -> {
@@ -424,7 +694,6 @@ class MolecularRenderer : GLSurfaceView.Renderer {
                 val minR = currentMolecule.minResSeq
                 val maxR = currentMolecule.maxResSeq
                 val t = if (maxR > minR) ((a.resSeq - minR).toFloat() / (maxR - minR)).coerceIn(0f, 1f) else 0.5f
-                // Blue -> Cyan -> Green -> Yellow -> Red
                 when {
                     t < 0.25f -> {
                         val s = t / 0.25f
@@ -623,6 +892,51 @@ class MolecularRenderer : GLSurfaceView.Renderer {
             }
         """.trimIndent()
 
+        val ribbonVertexShader = """
+            uniform mat4 uMVP;
+            uniform mat4 uMV;
+            attribute vec3 aPosition;
+            attribute vec3 aNormal;
+            attribute vec4 aColor;
+
+            varying vec4 vColor;
+            varying vec3 vNormal;
+            varying float vEyeDist;
+
+            void main() {
+                vColor = aColor;
+                vec4 eyePos = uMV * vec4(aPosition, 1.0);
+                vEyeDist = -eyePos.z;
+                vNormal = aNormal;
+                gl_Position = uMVP * vec4(aPosition, 1.0);
+            }
+        """.trimIndent()
+
+        val ribbonFragmentShader = """
+            precision mediump float;
+            varying vec4 vColor;
+            varying vec3 vNormal;
+            varying float vEyeDist;
+
+            uniform float uFogEnabled;
+            uniform float uFogNear;
+            uniform float uFogFar;
+            uniform vec3 uBgColor;
+
+            void main() {
+                vec3 lightDir = normalize(vec3(0.577, 0.577, 0.8));
+                vec3 n = normalize(vNormal);
+                float diff = max(abs(dot(n, lightDir)), 0.35);
+                vec3 rgb = vColor.rgb * (0.35 + 0.65 * diff);
+
+                if (uFogEnabled > 0.5) {
+                    float fog = clamp((vEyeDist - uFogNear) / max(uFogFar - uFogNear, 0.001), 0.0, 0.70);
+                    rgb = mix(rgb, uBgColor, fog);
+                }
+                gl_FragColor = vec4(rgb, vColor.a);
+            }
+        """.trimIndent()
+
         sphereProgram = createProgram(sphereVertexShader, sphereFragmentShader)
         uSphereMvpLoc = GLES20.glGetUniformLocation(sphereProgram, "uMVP")
         uSphereMvLoc = GLES20.glGetUniformLocation(sphereProgram, "uMV")
@@ -647,6 +961,17 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         uLineBgColorLoc = GLES20.glGetUniformLocation(lineProgram, "uBgColor")
         aLinePosLoc = GLES20.glGetAttribLocation(lineProgram, "aPosition")
         aLineColorLoc = GLES20.glGetAttribLocation(lineProgram, "aColor")
+
+        ribbonProgram = createProgram(ribbonVertexShader, ribbonFragmentShader)
+        uRibbonMvpLoc = GLES20.glGetUniformLocation(ribbonProgram, "uMVP")
+        uRibbonMvLoc = GLES20.glGetUniformLocation(ribbonProgram, "uMV")
+        uRibbonFogEnabledLoc = GLES20.glGetUniformLocation(ribbonProgram, "uFogEnabled")
+        uRibbonFogNearLoc = GLES20.glGetUniformLocation(ribbonProgram, "uFogNear")
+        uRibbonFogFarLoc = GLES20.glGetUniformLocation(ribbonProgram, "uFogFar")
+        uRibbonBgColorLoc = GLES20.glGetUniformLocation(ribbonProgram, "uBgColor")
+        aRibbonPosLoc = GLES20.glGetAttribLocation(ribbonProgram, "aPosition")
+        aRibbonNormalLoc = GLES20.glGetAttribLocation(ribbonProgram, "aNormal")
+        aRibbonColorLoc = GLES20.glGetAttribLocation(ribbonProgram, "aColor")
     }
 
     private fun loadShader(type: Int, shaderCode: String): Int {
