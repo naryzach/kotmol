@@ -301,7 +301,7 @@ class MolecularRenderer : GLSurfaceView.Renderer {
         for (i in rawAtoms.indices) {
             val a = rawAtoms[i]
             if (filterWaters && a.isWater) continue
-            if (filterHydrogens && a.element == Element.H) continue
+            if (filterHydrogens && (a.element == Element.HYDROGEN || a.element.symbol == "H")) continue
             if (filterLigands && a.isHetero && !a.isWater) continue
             if (representation == Representation.BACKBONE && !a.isAlphaCarbon) continue
 
