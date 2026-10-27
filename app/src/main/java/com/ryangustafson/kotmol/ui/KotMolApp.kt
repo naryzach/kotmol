@@ -547,7 +547,7 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                                     fontSize = 12.sp
                                 )
                                 Text(
-                                    text = "Element ${atom.element.fullName} (${atom.element.symbol}) • Chain ${atom.chainId}",
+                                    text = "Element ${atom.element.name} (${atom.element.symbol}) • Chain ${atom.chainId}",
                                     color = Cyan400,
                                     fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace
