@@ -610,7 +610,10 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                modifier = Modifier.weight(1f, fill = false),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text("🎯", fontSize = 14.sp)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
@@ -618,17 +621,21 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                                         text = "${atom.resName} ${atom.resSeq} • Atom #${atom.serial} (${atom.name})",
                                         color = Color.White,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = "Element ${atom.element.name} (${atom.element.symbol}) • Chain ${atom.chainId}",
                                         color = Cyan400,
                                         fontSize = 10.sp,
-                                        fontFamily = FontFamily.Monospace
+                                        fontFamily = FontFamily.Monospace,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 // Quick "+ Pin" button
                                 Surface(
@@ -644,6 +651,8 @@ fun KotMolApp(viewModel: KotMolViewModel) {
                                         color = Cyan400,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
                                 }
