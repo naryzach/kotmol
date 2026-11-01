@@ -24,6 +24,8 @@ android {
             resValue("string", "app_name", "KotMol (Debug)")
         }
         release {
+            // Sideload build: signed with the debug key. On the Forgejo runner that is the shared sideload key, so it installs over earlier copies.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             resValue("string", "app_name", "KotMol")
             proguardFiles(
