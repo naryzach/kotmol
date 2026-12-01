@@ -1,7 +1,16 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.isFile) file.inputStream().use { load(it) }
+}
+val hasKeystore = keystoreProperties.getProperty("storeFile") != null
+val signWithDebugKey = providers.gradleProperty("debugSigned").isPresent
 
 android {
     namespace = "com.ryangustafson.kotmol"
@@ -11,10 +20,21 @@ android {
         applicationId = "com.ryangustafson.kotmol"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (hasKeystore) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
@@ -24,8 +44,8 @@ android {
             resValue("string", "app_name", "KotMol (Debug)")
         }
         release {
-            // Sideload build: signed with the debug key. On the Forgejo runner that is the shared sideload key, so it installs over earlier copies.
-            signingConfig = signingConfigs.getByName("debug")
+            // Sideload build: uses keystore.properties on CI (shared sideload key), falling back to debug locally.
+            signingConfig = signingConfigs.getByName(if (hasKeystore && !signWithDebugKey) "release" else "debug")
             isMinifyEnabled = false
             resValue("string", "app_name", "KotMol")
             proguardFiles(
