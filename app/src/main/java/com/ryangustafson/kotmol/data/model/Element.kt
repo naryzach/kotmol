@@ -20,7 +20,7 @@ data class Element(
     companion object {
         // CPK atomic color scheme matching OxideMol
         val HYDROGEN = Element("H", "Hydrogen", 1, 0xFFFFFFFF, 1.20f, 0.31f, 1.008f)
-        val CARBON = Element("C", "Carbon", 6, 0xFF475569, 1.70f, 0.76f, 12.011f) // Dark slate-grey
+        val CARBON = Element("C", "Carbon", 6, 0xFF475569, 1.70f, 0.76f, 12.011f) // Dark slate-gray
         val NITROGEN = Element("N", "Nitrogen", 7, 0xFF3B82F6, 1.55f, 0.71f, 14.007f) // Vibrant blue
         val OXYGEN = Element("O", "Oxygen", 8, 0xFFEF4444, 1.52f, 0.66f, 15.999f) // Vibrant red
         val FLUORINE = Element("F", "Fluorine", 9, 0xFF10B981, 1.47f, 0.57f, 18.998f) // Green
