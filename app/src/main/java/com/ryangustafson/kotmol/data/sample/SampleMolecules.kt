@@ -1,9 +1,5 @@
 package com.ryangustafson.kotmol.data.sample
 
-import android.content.Context
-import com.ryangustafson.kotmol.data.model.Molecule
-import com.ryangustafson.kotmol.data.parser.PdbParser
-
 data class SampleEntry(
     val id: String,
     val name: String,
@@ -29,12 +25,7 @@ object SampleMolecules {
             id = "H2O",
             name = "Water Cluster",
             assetFileName = "water_box.pdb",
-            description = "Hexamer hydrogen-bonding water cluster"
+            description = "Hydrogen-bonding water cluster"
         )
     )
-
-    fun loadSample(context: Context, entry: SampleEntry): Molecule {
-        val content = context.assets.open(entry.assetFileName).bufferedReader().use { it.readText() }
-        return PdbParser.parse(content, defaultId = entry.id)
-    }
 }

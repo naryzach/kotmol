@@ -18,9 +18,11 @@ val Slate100 = Color(0xFFF1F5F9)
 val Cyan500 = Color(0xFF06B6D4)
 val Cyan400 = Color(0xFF22D3EE)
 val Violet500 = Color(0xFF8B5CF6)
+val Violet400 = Color(0xFFC084FC)
 val Amber500 = Color(0xFFF59E0B)
 val Emerald500 = Color(0xFF10B981)
 val Rose500 = Color(0xFFF43F5E)
+val Rose400 = Color(0xFFFB7185)
 
 private val DarkColorScheme = darkColorScheme(
     primary = Cyan400,
