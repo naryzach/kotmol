@@ -24,7 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
-import com.ryangustafson.kotmol.data.model.BackgroundTheme
+import com.ryangustafson.kotmol.data.model.Look
 import com.ryangustafson.kotmol.data.model.Molecule
 import com.ryangustafson.kotmol.data.parser.PdbParser
 import com.ryangustafson.kotmol.data.parser.UnreadableStructure
@@ -280,7 +280,7 @@ class ScreensTest {
         picture("$look-09-fetched")
         rule.mainClock.advanceTimeBy(6_000)
         waitUntil("The message does not go away") { !isShown("Fetched 4HHB") }
-        rule.runOnUiThread { model.change { copy(background = BackgroundTheme.DARK_SLATE) } }
+        rule.runOnUiThread { model.change { Look() } }
         tapAtom { fourChains.atoms[it].name == "ND2" }
         waitFor("+ Pin")
         picture("$look-10-atom")
