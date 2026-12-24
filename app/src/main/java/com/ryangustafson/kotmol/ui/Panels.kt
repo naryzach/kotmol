@@ -494,7 +494,7 @@ fun FetchDialog(onFetch: (String) -> Unit, onClose: () -> Unit) {
         titleContentColor = Color.White,
         textContentColor = Slate300,
         // A fixed width: otherwise the dialog and the text field in it wait for each other's size.
-        modifier = Modifier.width(320.dp),
+        modifier = Modifier.width(300.dp),
         title = { Text("Fetch from the PDB", fontSize = 18.sp) },
         text = {
             Column {
