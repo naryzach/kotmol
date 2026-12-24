@@ -1,5 +1,6 @@
 package com.ryangustafson.kotmol.ui.gl
 
+import com.ryangustafson.kotmol.data.model.Atom
 import com.ryangustafson.kotmol.data.model.ColorScheme
 import com.ryangustafson.kotmol.data.model.Element
 import com.ryangustafson.kotmol.data.model.Look
@@ -13,15 +14,15 @@ class Colors(private val molecule: Molecule, private val look: Look) {
     fun of(index: Int): Int {
         val a = molecule.atoms[index]
         return when (look.colorScheme) {
-            ColorScheme.CPK -> if (a.element == Element.CARBON && look.background.isDark) LIGHT_CARBON else a.element.color
+            ColorScheme.CPK -> element(a)
             ColorScheme.RAINBOW -> {
                 val range = molecule.chainRanges[a.chainId]
-                if (range == null || a.isHetero) LIGAND else blend(RAINBOW, part(a.resSeq.toFloat(), range.first.toFloat(), range.last.toFloat()))
+                if (range == null || a.isHetero) element(a) else blend(RAINBOW, part(a.resSeq.toFloat(), range.first.toFloat(), range.last.toFloat()))
             }
             ColorScheme.SECONDARY_STRUCTURE -> when {
                 a.isHelix -> 0xF43F5E // Rose
                 a.isSheet -> 0xF59E0B // Amber
-                a.isHetero -> LIGAND
+                a.isHetero -> element(a)
                 else -> 0x14B8A6 // Teal
             }
             ColorScheme.HYDROPHOBICITY -> when (a.resName) {
@@ -29,7 +30,7 @@ class Colors(private val molecule: Molecule, private val look: Look) {
                 in POLAR -> 0x1FC7B3 // Teal
                 in ACIDIC -> 0xF43F5E // Rose
                 in BASIC -> 0x3373F2 // Blue
-                else -> LIGAND
+                else -> if (a.isHetero) element(a) else NEUTRAL
             }
             ColorScheme.CHAIN -> chains.getValue(a.chainId)
             ColorScheme.BFACTOR -> blend(HEAT, part(a.tempFactor, molecule.minB, molecule.maxB))
@@ -38,15 +39,17 @@ class Colors(private val molecule: Molecule, private val look: Look) {
                 in POLAR -> 0x34D399
                 in ACIDIC -> 0xF87171
                 in BASIC -> 0x60A5FA
-                else -> 0xCBD5E1
+                else -> if (a.isHetero) element(a) else 0xCBD5E1
             }
         }
     }
 
+    private fun element(a: Atom) = if (a.element == Element.CARBON && look.background.isDark) LIGHT_CARBON else a.element.color
+
     private fun part(value: Float, from: Float, to: Float) = if (to > from) ((value - from) / (to - from)).coerceIn(0f, 1f) else 0.5f
 
     companion object {
-        private const val LIGAND = 0x99A6B8
+        private const val NEUTRAL = 0x99A6B8
 
         /** The usual dark gray of carbon cannot be made out on a dark background. */
         private const val LIGHT_CARBON = 0x8494AC

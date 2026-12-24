@@ -105,6 +105,9 @@ class ScreensTest {
 
     private fun waitForStructure(id: String) = waitUntil("$id is not shown") { frame().scene.molecule.id == id }
 
+    /** Shapes are made in the background. */
+    private fun waitForDrawing() = waitUntil("The structure is not drawn as chosen") { frame().scene.look == model.look.value }
+
     private fun isShown(text: String) = rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
 
     private fun waitFor(text: String) = waitUntil("\"$text\" is not shown") { isShown(text) }
@@ -166,6 +169,7 @@ class ScreensTest {
 
     /** Taps the atom, at a place where nothing is in front of it. */
     private fun tapAtom(which: (index: Int) -> Boolean): Int {
+        waitForDrawing()
         val view = projection()
         val scene = frame().scene
         val (atom, spot) = scene.molecule.atoms.indices.filter(which).firstNotNullOf { i ->
@@ -173,6 +177,7 @@ class ScreensTest {
         }
         structure.performTouchInput { click(Offset(spot.x, spot.y)) }
         settle()
+        waitUntil("The atom is not shown up close") { frame().scene.focus == atom }
         return atom
     }
 
@@ -215,7 +220,7 @@ class ScreensTest {
     }
 
     private fun picture(name: String) {
-        rule.waitForIdle()
+        waitForDrawing()
         doNotFit += textsThatDoNotFit().map { "$name: $it" }
         rule.runOnUiThread {
             isPainting = true

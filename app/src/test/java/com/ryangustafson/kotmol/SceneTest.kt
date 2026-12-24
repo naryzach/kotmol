@@ -160,6 +160,10 @@ class SceneTest {
         val m = PdbParser.parse(Pdb.protein(24, 2), "MANY")
         val byChain = Colors(m, Look(colorScheme = ColorScheme.CHAIN))
         assertEquals(12, m.segments.map { byChain.of(m.residues[it[0]].trace) }.toSet().size)
+        // What is not part of a chain keeps the colors of its elements.
+        for (scheme in listOf(ColorScheme.RAINBOW, ColorScheme.SECONDARY_STRUCTURE, ColorScheme.HYDROPHOBICITY, ColorScheme.RESIDUE)) {
+            assertEquals(4, Pdb.caffeine.atoms.indices.map { Colors(Pdb.caffeine, Look(colorScheme = scheme)).of(it) }.toSet().size)
+        }
         val carbon = crambin.atoms.indexOfFirst { it.name == "CA" }
         assertNotEquals(Colors(crambin, Look()).of(carbon), Colors(crambin, Look(background = BackgroundTheme.WHITE)).of(carbon))
         for (scheme in ColorScheme.entries) for (i in crambin.atoms.indices) assertTrue(Colors(crambin, Look(colorScheme = scheme)).of(i) in 0..0xFFFFFF)

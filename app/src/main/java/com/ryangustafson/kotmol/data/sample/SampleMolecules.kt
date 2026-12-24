@@ -13,7 +13,7 @@ object SampleMolecules {
             id = "1CRN",
             name = "Crambin (1CRN)",
             assetFileName = "1crn.pdb",
-            description = "High-resolution plant seed protein (46 residues, 327 atoms, 3 disulfide bonds)"
+            description = "High-resolution plant seed protein (46 residues, 3 disulfide bonds)"
         ),
         SampleEntry(
             id = "CAFF",

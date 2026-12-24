@@ -43,6 +43,9 @@ class Floats(capacity: Int = 1024) {
  */
 class Scene(
     val molecule: Molecule,
+    val look: Look,
+    /** The atom that is looked at closely, or -1. */
+    val focus: Int,
     val spheres: FloatArray,
     val sticks: FloatArray,
     val ribbon: FloatArray,
@@ -81,7 +84,7 @@ class Scene(
         const val RIBBON_SIZE = 9
         private const val GOLD = 0xFAD11F
 
-        val EMPTY = Scene(Molecule.EMPTY, FloatArray(0), FloatArray(0), FloatArray(0), FloatArray(0))
+        val EMPTY = Scene(Molecule.EMPTY, Look(), -1, FloatArray(0), FloatArray(0), FloatArray(0), FloatArray(0))
 
         /** With [focus], the atom that is looked at closely, its residue and the partners of its hydrogen [bonds] are always shown. */
         fun of(molecule: Molecule, look: Look, focus: Int = -1, bonds: List<Contact> = emptyList()): Scene {
@@ -175,7 +178,7 @@ class Scene(
             }
 
             val ribbon = if (representation == Representation.RIBBON) Ribbon.of(molecule, colors) else FloatArray(0)
-            return Scene(molecule, spheres.toArray(), sticks.toArray(), ribbon, shown)
+            return Scene(molecule, look, focus, spheres.toArray(), sticks.toArray(), ribbon, shown)
         }
 
         private const val BALL = 0.24f
