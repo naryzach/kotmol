@@ -123,8 +123,22 @@ class ScreensTest {
 
     private fun tap(text: String) = rule.onAllNodes(hasText(text) and hasClickAction()).onFirst().performClick()
 
+    /** Like [performScrollTo], which only moves the innermost list. */
+    private fun SemanticsNodeInteraction.bringIntoView(): SemanticsNodeInteraction {
+        performScrollTo()
+        val node = fetchSemanticsNode()
+        generateSequence(node.parent) { it.parent }.filter { SemanticsProperties.VerticalScrollAxisRange in it.config }.forEach { list ->
+            val top = node.positionInRoot.y
+            val room = list.boundsInRoot
+            val by = if (top < room.top) top - room.top else (top + node.size.height - room.bottom).coerceAtLeast(0f)
+            if (by != 0f) rule.runOnUiThread { list.config[SemanticsActions.ScrollBy].action!!(0f, by) }
+        }
+        rule.waitForIdle()
+        return this
+    }
+
     /** Something in a list that may have to be scrolled first. */
-    private fun choose(text: String) = rule.onAllNodes(hasText(text) and hasClickAction()).onFirst().performScrollTo().performClick()
+    private fun choose(text: String) = rule.onAllNodes(hasText(text) and hasClickAction()).onFirst().bringIntoView().performClick()
 
     private fun tapIcon(description: String) = rule.onAllNodesWithContentDescription(description, substring = true).onFirst().performClick()
 
@@ -133,7 +147,7 @@ class ScreensTest {
     private fun openTool(name: String) {
         tapIcon("Tools")
         waitFor(name)
-        rule.onAllNodes(hasText(name) and hasClickAction()).onFirst().performScrollTo().performClick()
+        rule.onAllNodes(hasText(name) and hasClickAction()).onFirst().bringIntoView().performClick()
         rule.waitForIdle()
     }
 
@@ -238,12 +252,12 @@ class ScreensTest {
         picture("$look-02-ribbon")
         choose("More settings")
         rule.waitForIdle()
-        rule.onNodeWithText("Navy Blueprint").performScrollTo()
+        rule.onNodeWithText("BACKGROUND").assertIsDisplayed()
         picture("$look-03-more-settings")
         choose("Publication Light")
         choose("More settings")
         choose("Side chains")
-        rule.onNode(hasText("WATER STRUCTURE", substring = true)).performScrollTo().performClick()
+        rule.onNode(hasText("WATER STRUCTURE", substring = true)).bringIntoView().performClick()
         settle()
         picture("$look-04-closed-light")
         tapIcon("Tools")
@@ -278,13 +292,13 @@ class ScreensTest {
         picture("$look-12-sheet")
         choose("All Residues")
         choose("Chain C")
-        field("Residue number").performScrollTo().performTextReplacement("99")
+        field("Residue number").bringIntoView().performTextReplacement("99")
         waitFor("There is no such residue in chain C")
         picture("$look-13-no-residue")
         field("Residue number").performTextReplacement("12")
         field("Label, such as Active site").performTextReplacement("Active site")
-        rule.onNodeWithContentDescription("Gold").performScrollTo().performClick()
-        rule.onNodeWithText("Add pin").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Gold").bringIntoView().performClick()
+        rule.onNodeWithText("Add pin").bringIntoView().performClick()
         waitFor("PINS (2)")
         rule.onNodeWithText("Remove all").performScrollTo()
         picture("$look-14-pins")
@@ -350,7 +364,7 @@ class ScreensTest {
         }
         settle()
         val zoomed = frame().camera
-        assertTrue("$zoomed", zoomed.zoom in 3f..5f)
+        assertTrue("$zoomed", zoomed.zoom in 2.5f..3.01f) // three times as far apart, but a gesture needs a moment to begin
         assertEquals(turned.rotX, zoomed.rotX, 0f)
         assertEquals(turned.rotY, zoomed.rotY, 0f)
 

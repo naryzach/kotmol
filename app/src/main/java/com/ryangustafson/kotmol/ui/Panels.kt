@@ -65,6 +65,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -104,6 +105,8 @@ import com.ryangustafson.kotmol.ui.theme.Slate950
 import com.ryangustafson.kotmol.ui.theme.Violet400
 import com.ryangustafson.kotmol.ui.theme.Violet500
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** A heading in capitals. */
 @Composable
@@ -362,8 +365,13 @@ fun ClosedPanel(molecule: Molecule, look: Look, onOpen: () -> Unit) {
 @Composable
 fun DisplayPanel(molecule: Molecule, look: Look, change: (Look.() -> Look) -> Unit, onClose: () -> Unit) {
     var isMoreOpen by rememberSaveable { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    LaunchedEffect(isMoreOpen) {
+        // What was opened is at the end. Without this it could be out of sight.
+        if (isMoreOpen) withTimeoutOrNull(600) { snapshotFlow { scroll.maxValue }.filter { it < Int.MAX_VALUE }.collect { scroll.scrollTo(it) } }
+    }
     Surface(shape = RoundedCornerShape(18.dp), color = Slate900.copy(alpha = 0.94f), border = BorderStroke(1.dp, Slate700), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp)) {
+        Column(Modifier.verticalScroll(scroll).padding(horizontal = 14.dp, vertical = 8.dp)) {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Hide display settings", onClick = onClose).heightIn(min = 40.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -477,7 +485,6 @@ private fun Metric(label: String, value: String) {
 fun FetchDialog(onFetch: (String) -> Unit, onClose: () -> Unit) {
     var id by rememberSaveable { mutableStateOf("") }
     val field = remember { FocusRequester() }
-    LaunchedEffect(Unit) { field.requestFocus() }
     fun fetch() {
         if (RcsbClient.isId(id)) onFetch(id)
     }
@@ -503,6 +510,7 @@ fun FetchDialog(onFetch: (String) -> Unit, onClose: () -> Unit) {
                     keyboardActions = KeyboardActions(onGo = { fetch() }),
                     modifier = Modifier.fillMaxWidth().focusRequester(field)
                 )
+                LaunchedEffect(Unit) { field.requestFocus() } // here, because the dialog is made later than what is around it
             }
         },
         confirmButton = { Button(onClick = ::fetch, enabled = RcsbClient.isId(id)) { Text("Fetch", fontWeight = FontWeight.Bold) } },
