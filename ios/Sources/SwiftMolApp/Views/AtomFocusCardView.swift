@@ -6,177 +6,166 @@ import SwiftMolKit
 public struct AtomFocusCardView: View {
     @ObservedObject var appState: AppState
     let atom: Atom
-    var onAnnotateTapped: () -> Void
+    var onQuickPinTapped: () -> Void
+    var onCloseTapped: () -> Void
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Header: Element symbol badge, Name, Residue, Close button
-            HStack(alignment: .center, spacing: 12) {
-                ZStack {
-                    Circle()
-                        .fill(atom.element.swiftUIColor)
-                        .frame(width: 44, height: 44)
-                        .shadow(color: atom.element.swiftUIColor.opacity(0.4), radius: 6, x: 0, y: 2)
+        VStack(alignment: .leading, spacing: 6) {
+            // Refined header row preventing "+ Pin" button truncation (parity with Android 9605896)
+            HStack(alignment: .center, spacing: 8) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text("🎯")
+                        .font(.system(size: 14))
 
-                    Text(atom.element.symbol)
-                        .font(.system(size: 18, weight: .bold, design: .rounded))
-                        .foregroundColor(atom.element.symbol == "H" ? .black : .white)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text("\(atom.element.name) (\(atom.name))")
-                            .font(.system(size: 16, weight: .bold))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\(atom.resName) \(atom.resSeq) • Atom #\(atom.serial) (\(atom.name))")
+                            .font(.system(size: 12, weight: .bold))
                             .foregroundColor(.white)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
 
-                        Text("#\(atom.serial)")
-                            .font(.system(size: 12, weight: .medium, design: .monospaced))
-                            .foregroundColor(.gray)
-                    }
+                        HStack(spacing: 4) {
+                            Text("Element \(atom.element.name) (\(atom.element.symbol)) • Chain \(atom.chainId)")
+                                .font(SwiftMolTheme.monoFont(size: 10, weight: .medium))
+                                .foregroundColor(SwiftMolTheme.cyan400)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
 
-                    HStack(spacing: 6) {
-                        Text("\(atom.resName) \(atom.resSeq) • Chain \(atom.chainId)")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(.cyan)
-
-                        if atom.isHelix {
-                            Text("α-Helix")
-                                .font(.system(size: 10, weight: .bold))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.purple.opacity(0.4))
-                                .foregroundColor(.purple)
-                                .clipShape(Capsule())
-                        } else if atom.isSheet {
-                            Text("β-Sheet")
-                                .font(.system(size: 10, weight: .bold))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.yellow.opacity(0.4))
-                                .foregroundColor(.yellow)
-                                .clipShape(Capsule())
+                            if atom.isHelix {
+                                Text("α")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundColor(SwiftMolTheme.rose500)
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 1)
+                                    .background(SwiftMolTheme.rose500.opacity(0.2))
+                                    .clipShape(Capsule())
+                            } else if atom.isSheet {
+                                Text("β")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundColor(SwiftMolTheme.amber500)
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 1)
+                                    .background(SwiftMolTheme.amber500.opacity(0.2))
+                                    .clipShape(Capsule())
+                            }
                         }
                     }
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 }
+                .layoutPriority(0)
 
-                Spacer()
+                HStack(spacing: 5) {
+                    // One-tap "+ Pin" button guaranteed never to truncate
+                    Button(action: onQuickPinTapped) {
+                        Text("+ Pin")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(SwiftMolTheme.cyan400)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(SwiftMolTheme.cyan500.opacity(0.25))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .stroke(SwiftMolTheme.cyan400.opacity(0.6), lineWidth: 1)
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
 
-                Button(action: {
-                    appState.clearAtomFocus()
-                }) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 24))
-                        .foregroundColor(.gray)
+                    // Exit Focus "✕"
+                    Button(action: onCloseTapped) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(SwiftMolTheme.slate400)
+                            .frame(width: 26, height: 26)
+                            .background(SwiftMolTheme.slate800.opacity(0.8))
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Exit Focus")
                 }
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
             }
 
-            Divider()
-                .background(Color.gray.opacity(0.3))
-
-            // Metrics Grid: Coordinates, B-Factor, Occupancy
-            HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("COORDINATES")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(.gray)
-                    Text(String(format: "X: %.2f  Y: %.2f  Z: %.2f", atom.x, atom.y, atom.z))
-                        .font(.system(size: 12, weight: .medium, design: .monospaced))
-                        .foregroundColor(.white)
-                }
-
-                Spacer()
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("B-FACTOR")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(.gray)
-                    Text(String(format: "%.2f Å²", atom.tempFactor))
-                        .font(.system(size: 12, weight: .medium, design: .monospaced))
-                        .foregroundColor(.yellow)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("OCCUPANCY")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(.gray)
-                    Text(String(format: "%.2f", atom.occupancy))
-                        .font(.system(size: 12, weight: .medium, design: .monospaced))
-                        .foregroundColor(.white)
-                }
+            // Compact coordinates & B-factor telemetry line
+            HStack(spacing: 10) {
+                Text(String(format: "XYZ (%.1f, %.1f, %.1f)", atom.x, atom.y, atom.z))
+                Text("•")
+                    .foregroundColor(SwiftMolTheme.slate600)
+                Text(String(format: "B %.1f Å²", atom.tempFactor))
+                    .foregroundColor(SwiftMolTheme.amber500)
+                Text("•")
+                    .foregroundColor(SwiftMolTheme.slate600)
+                Text(String(format: "Occ %.2f", atom.occupancy))
             }
+            .font(SwiftMolTheme.monoFont(size: 9.5, weight: .medium))
+            .foregroundColor(SwiftMolTheme.slate400)
+            .lineLimit(1)
 
-            // OxideMol-style Hydrogen Bonds / Local Contacts Table
-            if !appState.focusedHBonds.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("POLAR CONTACTS / H-BONDS (\(appState.focusedHBonds.count))")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(.cyan)
+            // Hydrogen Bonding Row (OxideMol / KotMol parity)
+            if !appState.focusedHBondPairs.isEmpty {
+                HStack(spacing: 6) {
+                    Button(action: {
+                        appState.showFocusedHBonds.toggle()
+                    }) {
+                        Text(appState.showFocusedHBonds
+                             ? "⚡ H-Bonds (\(appState.focusedHBondPairs.count))"
+                             : "⚡ H-Bonds (Off)")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(appState.showFocusedHBonds ? SwiftMolTheme.cyan400 : SwiftMolTheme.slate400)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(appState.showFocusedHBonds ? SwiftMolTheme.cyan400.opacity(0.20) : SwiftMolTheme.slate800)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .stroke(appState.showFocusedHBonds ? SwiftMolTheme.cyan400 : SwiftMolTheme.slate600, lineWidth: 1)
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
 
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(appState.focusedHBonds) { bond in
-                                HStack(spacing: 6) {
-                                    Circle()
-                                        .fill(Color.cyan)
-                                        .frame(width: 8, height: 8)
+                        HStack(spacing: 6) {
+                            ForEach(appState.focusedHBondPairs) { pair in
+                                let isAtomAFocusedRes = (pair.atomA.chainId == atom.chainId && pair.atomA.resSeq == atom.resSeq)
+                                let thisAtom = isAtomAFocusedRes ? pair.atomA : pair.atomB
+                                let otherAtom = isAtomAFocusedRes ? pair.atomB : pair.atomA
 
-                                    Text("\(bond.atomB.resName)\(bond.atomB.resSeq):\(bond.atomB.name)")
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundColor(.white)
-
-                                    Text(String(format: "%.2f Å", bond.distance))
-                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                        .foregroundColor(.cyan)
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Color.cyan.opacity(0.15))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 8)
-                                        .stroke(Color.cyan.opacity(0.3), lineWidth: 1)
-                                )
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                Text("\(thisAtom.name)⋯\(otherAtom.resName) \(otherAtom.resSeq) (\(otherAtom.name)) \(String(format: "%.2f", pair.distance)) Å")
+                                    .font(SwiftMolTheme.monoFont(size: 9.5, weight: .medium))
+                                    .foregroundColor(SwiftMolTheme.slate300)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2.5)
+                                    .background(SwiftMolTheme.slate800.opacity(0.75))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 4)
+                                            .stroke(SwiftMolTheme.slate600, lineWidth: 0.5)
+                                    )
+                                    .clipShape(RoundedRectangle(cornerRadius: 4))
                             }
                         }
                     }
                 }
-            }
-
-            // Action Buttons
-            HStack(spacing: 12) {
-                Button(action: onAnnotateTapped) {
-                    Label("Annotate Residue", systemImage: "pencil.circle")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(Color.blue)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                }
-
-                Button(action: {
-                    appState.clearAtomFocus()
-                }) {
-                    Text("Done")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 8)
-                        .background(Color.gray.opacity(0.3))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                }
+            } else {
+                Text("No polar contacts / H-bonds detected within 3.6 Å")
+                    .font(SwiftMolTheme.monoFont(size: 9.5, weight: .regular))
+                    .foregroundColor(SwiftMolTheme.slate500)
             }
         }
-        .padding(16)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
         .background(
-            RoundedRectangle(cornerRadius: 16)
-                .fill(Color(red: 0.08, green: 0.11, blue: 0.16).opacity(0.95))
-                .shadow(color: .black.opacity(0.5), radius: 12, x: 0, y: 4)
+            RoundedRectangle(cornerRadius: 14)
+                .fill(SwiftMolTheme.slate900.opacity(0.95))
+                .shadow(color: .black.opacity(0.45), radius: 10, x: 0, y: 4)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(Color.white.opacity(0.15), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(SwiftMolTheme.cyan400.opacity(0.85), lineWidth: 1)
         )
-        .padding(.horizontal, 16)
     }
 }

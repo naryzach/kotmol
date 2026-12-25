@@ -19,6 +19,7 @@ public struct RenderSettings: Equatable, Sendable {
     public var depthCueing: Bool
     public var highlightDisulfides: Bool
     public var showPolarContacts: Bool
+    public var showFocusedHBonds: Bool
     public var labelMode: LabelMode
     public var focusedAtomSerial: Int?
 
@@ -33,6 +34,7 @@ public struct RenderSettings: Equatable, Sendable {
         depthCueing: Bool = true,
         highlightDisulfides: Bool = true,
         showPolarContacts: Bool = false,
+        showFocusedHBonds: Bool = true,
         labelMode: LabelMode = .none,
         focusedAtomSerial: Int? = nil
     ) {
@@ -46,12 +48,16 @@ public struct RenderSettings: Equatable, Sendable {
         self.depthCueing = depthCueing
         self.highlightDisulfides = highlightDisulfides
         self.showPolarContacts = showPolarContacts
+        self.showFocusedHBonds = showFocusedHBonds
         self.labelMode = labelMode
         self.focusedAtomSerial = focusedAtomSerial
     }
 }
 
 public final class MolecularSceneBuilder {
+
+    private static let cyan400 = UIColor(red: 0x22 / 255.0, green: 0xD3 / 255.0, blue: 0xEE / 255.0, alpha: 1.0)
+    private static let disulfideGold = UIColor(red: 0xFA / 255.0, green: 0xCC / 255.0, blue: 0x15 / 255.0, alpha: 1.0)
 
     public static func buildScene(
         molecule: Molecule,
@@ -102,9 +108,27 @@ public final class MolecularSceneBuilder {
             return scene
         }
 
-        // Determine visible atoms
+        // Compute local interaction pocket if an atom is focused
+        let focusPocket: FocusInteractionPocket?
+        if let focusedSerial = settings.focusedAtomSerial,
+           let focusedAtom = molecule.atoms.first(where: { $0.serial == focusedSerial }) {
+            focusPocket = molecule.focusInteractionPocket(
+                for: focusedAtom,
+                filterWaters: settings.filterWaters
+            )
+        } else {
+            focusPocket = nil
+        }
+
+        let pocketIndices = focusPocket?.pocketAtomIndices ?? []
+
+        // Determine visible atoms (pocket atoms always remain visible unless filtered water)
         var isVisible = [Bool](repeating: true, count: molecule.atoms.count)
         for i in 0..<molecule.atoms.count {
+            if pocketIndices.contains(i) {
+                isVisible[i] = true
+                continue
+            }
             let a = molecule.atoms[i]
             if settings.filterWaters && a.isWater {
                 isVisible[i] = false
@@ -120,7 +144,7 @@ public final class MolecularSceneBuilder {
         let moleculeNode = SCNNode()
         moleculeNode.name = "moleculeRoot"
 
-        // Build representation
+        // Build base representation
         switch settings.representation {
         case .ballAndStick:
             buildBallAndStick(molecule: molecule, isVisible: isVisible, settings: settings, rootNode: moleculeNode)
@@ -129,7 +153,13 @@ public final class MolecularSceneBuilder {
         case .sticks:
             buildSticks(molecule: molecule, isVisible: isVisible, settings: settings, rootNode: moleculeNode)
         case .ribbon, .backbone:
-            buildRibbonAndBackbone(molecule: molecule, isVisible: isVisible, settings: settings, isRibbon: settings.representation == .ribbon, rootNode: moleculeNode)
+            buildRibbonAndBackbone(
+                molecule: molecule,
+                isVisible: isVisible,
+                settings: settings,
+                isRibbon: settings.representation == .ribbon,
+                rootNode: moleculeNode
+            )
         case .wireframe:
             buildWireframe(molecule: molecule, isVisible: isVisible, settings: settings, rootNode: moleculeNode)
         }
@@ -139,15 +169,19 @@ public final class MolecularSceneBuilder {
             buildDisulfideBonds(molecule: molecule, isVisible: isVisible, rootNode: moleculeNode)
         }
 
-        // Polar contacts
+        // Global polar contacts
         if settings.showPolarContacts {
             buildPolarContacts(molecule: molecule, isVisible: isVisible, rootNode: moleculeNode)
         }
 
-        // Focused Atom highlight & H-bonds
-        if let focusedSerial = settings.focusedAtomSerial,
-           let focusedAtom = molecule.atoms.first(where: { $0.serial == focusedSerial }) {
-            buildFocusHighlight(focusedAtom: focusedAtom, molecule: molecule, isVisible: isVisible, rootNode: moleculeNode)
+        // Focused atom highlight, local interaction pocket (ball-and-stick), & dashed H-bonds
+        if let pocket = focusPocket {
+            buildFocusHighlightAndPocket(
+                pocket: pocket,
+                molecule: molecule,
+                settings: settings,
+                rootNode: moleculeNode
+            )
         }
 
         scene.rootNode.addChildNode(moleculeNode)
@@ -399,6 +433,23 @@ public final class MolecularSceneBuilder {
             }
         }
 
+        // In Ribbon mode, render sidechain sticks when Sidechains ON (!filterSideChains)
+        if isRibbon && !settings.filterSideChains {
+            for bond in molecule.bonds {
+                guard isVisible[bond.atom1Index] && isVisible[bond.atom2Index] else { continue }
+                let a1 = molecule.atoms[bond.atom1Index]
+                let a2 = molecule.atoms[bond.atom2Index]
+                if a1.isSideChain || a2.isSideChain {
+                    let c1 = colorForAtom(a1, in: molecule, scheme: settings.colorScheme)
+                    let p1 = SCNVector3(a1.x, a1.y, a1.z)
+                    let p2 = SCNVector3(a2.x, a2.y, a2.z)
+                    let stick = cylinderBetween(p1: p1, p2: p2, radius: 0.08, color: c1)
+                    stick.name = "sidechain_\(a1.serial)_\(a2.serial)"
+                    rootNode.addChildNode(stick)
+                }
+            }
+        }
+
         // Hetero atoms (ligands/substrates) are rendered in ball-and-stick so they stand out
         for i in 0..<molecule.atoms.count {
             guard isVisible[i] else { continue }
@@ -434,14 +485,13 @@ public final class MolecularSceneBuilder {
         }
     }
 
-    // MARK: - Highlights & Contacts
+    // MARK: - Highlights, Local Interaction Pocket & Dashed H-Bonds
 
     private static func buildDisulfideBonds(
         molecule: Molecule,
         isVisible: [Bool],
         rootNode: SCNNode
     ) {
-        let goldColor = UIColor(red: 0.98, green: 0.80, blue: 0.08, alpha: 1.0)
         for bond in molecule.disulfideBonds {
             let sgAtoms = molecule.atoms.filter {
                 $0.resName.caseInsensitiveCompare("CYS") == .orderedSame &&
@@ -453,7 +503,7 @@ public final class MolecularSceneBuilder {
                 let a2 = sgAtoms[1]
                 let p1 = SCNVector3(a1.x, a1.y, a1.z)
                 let p2 = SCNVector3(a2.x, a2.y, a2.z)
-                let bridgeNode = cylinderBetween(p1: p1, p2: p2, radius: 0.18, color: goldColor)
+                let bridgeNode = cylinderBetween(p1: p1, p2: p2, radius: 0.18, color: disulfideGold)
                 bridgeNode.name = "disulfide_\(bond.id)"
                 rootNode.addChildNode(bridgeNode)
             }
@@ -465,26 +515,37 @@ public final class MolecularSceneBuilder {
         isVisible: [Bool],
         rootNode: SCNNode
     ) {
-        let cyanColor = UIColor(red: 0.22, green: 0.74, blue: 0.97, alpha: 0.85)
+        let cyanTranslucent = cyan400.withAlphaComponent(0.85)
         for contact in molecule.polarContacts {
             let p1 = SCNVector3(contact.x1, contact.y1, contact.z1)
             let p2 = SCNVector3(contact.x2, contact.y2, contact.z2)
-            let line = cylinderBetween(p1: p1, p2: p2, radius: 0.06, color: cyanColor)
+            let line = dashedCylinderBetween(
+                p1: p1,
+                p2: p2,
+                radius: 0.055,
+                dashLength: 0.24,
+                gapLength: 0.18,
+                color: cyanTranslucent,
+                emissive: false
+            )
             line.name = "polar_\(contact.id)"
             rootNode.addChildNode(line)
         }
     }
 
-    private static func buildFocusHighlight(
-        focusedAtom: Atom,
+    private static func buildFocusHighlightAndPocket(
+        pocket: FocusInteractionPocket,
         molecule: Molecule,
-        isVisible: [Bool],
+        settings: RenderSettings,
         rootNode: SCNNode
     ) {
-        // Focus ring (Torus)
-        let ring = SCNTorus(ringRadius: CGFloat(max(0.5, focusedAtom.element.covRadius + 0.3)), pipeRadius: 0.06)
-        let ringMaterial = materialWithColor(UIColor.cyan, specular: 1.0)
-        ringMaterial.emission.contents = UIColor.cyan
+        let focusedAtom = pocket.focusedAtom
+
+        // 1. Glowing Cyan400 focus ring around the tapped atom
+        let ringRadius = CGFloat(max(0.48, focusedAtom.element.covRadius * 0.65 + 0.26))
+        let ring = SCNTorus(ringRadius: ringRadius, pipeRadius: 0.065)
+        let ringMaterial = materialWithColor(cyan400, specular: 1.0)
+        ringMaterial.emission.contents = cyan400
         ring.firstMaterial = ringMaterial
 
         let ringNode = SCNNode(geometry: ring)
@@ -492,38 +553,121 @@ public final class MolecularSceneBuilder {
         ringNode.name = "focusRing"
         rootNode.addChildNode(ringNode)
 
-        // H-Bonds / Polar Contacts from focused atom to nearby atoms
-        let cyanColor = UIColor(red: 0.22, green: 0.74, blue: 0.97, alpha: 1.0)
-        let polarSyms = Set(["N", "O", "S"])
-        if polarSyms.contains(focusedAtom.element.symbol) {
-            for other in molecule.atoms {
-                if other.serial == focusedAtom.serial { continue }
-                if other.isWater { continue }
-                if !polarSyms.contains(other.element.symbol) { continue }
-                if other.chainId == focusedAtom.chainId && abs(other.resSeq - focusedAtom.resSeq) < 2 { continue }
+        // 2. Local Interaction Pocket in crisp Ball & Stick when base representation hides atomic detail
+        let needsPocketOverlay = (
+            settings.representation == .ribbon ||
+            settings.representation == .backbone ||
+            settings.representation == .wireframe
+        )
 
-                let dx = focusedAtom.x - other.x
-                let dy = focusedAtom.y - other.y
-                let dz = focusedAtom.z - other.z
-                let distSq = dx * dx + dy * dy + dz * dz
-                if distSq >= (2.4 * 2.4) && distSq <= (3.5 * 3.5) {
-                    let p1 = SCNVector3(focusedAtom.x, focusedAtom.y, focusedAtom.z)
-                    let p2 = SCNVector3(other.x, other.y, other.z)
-                    let bondNode = cylinderBetween(p1: p1, p2: p2, radius: 0.08, color: cyanColor)
-                    bondNode.name = "focusedHBond_\(other.serial)"
-                    rootNode.addChildNode(bondNode)
+        if needsPocketOverlay {
+            let pocketNode = SCNNode()
+            pocketNode.name = "focusPocket"
+
+            for idx in pocket.pocketAtomIndices {
+                let atom = molecule.atoms[idx]
+                let isFocusedRes = (atom.chainId == focusedAtom.chainId && atom.resSeq == focusedAtom.resSeq)
+                let radius = CGFloat(max(0.24, atom.element.covRadius * (isFocusedRes ? 0.48 : 0.42)))
+                let sphere = SCNSphere(radius: radius)
+                sphere.segmentCount = 18
+
+                // Use CPK coloring in pocket so polar N/O/S/F donors & acceptors are immediately legible
+                let color = atom.element.uiColor
+                let mat = materialWithColor(color, specular: 0.85)
+                if atom.serial == focusedAtom.serial {
+                    mat.emission.contents = cyan400.withAlphaComponent(0.35)
                 }
+                sphere.firstMaterial = mat
+
+                let node = SCNNode(geometry: sphere)
+                node.position = SCNVector3(atom.x, atom.y, atom.z)
+                node.name = "atom_\(atom.serial)"
+                pocketNode.addChildNode(node)
+            }
+
+            // Covalent bonds within the local interaction pocket
+            for bond in molecule.bonds {
+                if pocket.pocketAtomIndices.contains(bond.atom1Index) &&
+                   pocket.pocketAtomIndices.contains(bond.atom2Index) {
+                    let a1 = molecule.atoms[bond.atom1Index]
+                    let a2 = molecule.atoms[bond.atom2Index]
+                    let p1 = SCNVector3(a1.x, a1.y, a1.z)
+                    let p2 = SCNVector3(a2.x, a2.y, a2.z)
+                    let mid = SCNVector3((p1.x + p2.x) * 0.5, (p1.y + p2.y) * 0.5, (p1.z + p2.z) * 0.5)
+
+                    let seg1 = cylinderBetween(p1: p1, p2: mid, radius: 0.12, color: a1.element.uiColor)
+                    let seg2 = cylinderBetween(p1: mid, p2: p2, radius: 0.12, color: a2.element.uiColor)
+                    pocketNode.addChildNode(seg1)
+                    pocketNode.addChildNode(seg2)
+                }
+            }
+
+            rootNode.addChildNode(pocketNode)
+        }
+
+        // 3. Dashed Cyan400 3D H-Bond cylinders (residue-level polar contacts)
+        if settings.showFocusedHBonds {
+            for pair in pocket.hBondPairs {
+                let p1 = SCNVector3(pair.atomA.x, pair.atomA.y, pair.atomA.z)
+                let p2 = SCNVector3(pair.atomB.x, pair.atomB.y, pair.atomB.z)
+                let dashedNode = dashedCylinderBetween(
+                    p1: p1,
+                    p2: p2,
+                    radius: 0.065,
+                    dashLength: 0.24,
+                    gapLength: 0.16,
+                    color: cyan400,
+                    emissive: true
+                )
+                dashedNode.name = "focusedHBond_\(pair.id)"
+                rootNode.addChildNode(dashedNode)
             }
         }
     }
 
-    // MARK: - Cylinder Utility
+    // MARK: - Cylinder Utilities
+
+    public static func dashedCylinderBetween(
+        p1: SCNVector3,
+        p2: SCNVector3,
+        radius: CGFloat,
+        dashLength: Float,
+        gapLength: Float,
+        color: UIColor,
+        emissive: Bool
+    ) -> SCNNode {
+        let container = SCNNode()
+        let dx = p2.x - p1.x
+        let dy = p2.y - p1.y
+        let dz = p2.z - p1.z
+        let totalLength = sqrt(dx * dx + dy * dy + dz * dz)
+        guard totalLength > 0.001 else { return container }
+
+        let ux = dx / totalLength
+        let uy = dy / totalLength
+        let uz = dz / totalLength
+
+        let stride = max(0.05, dashLength + gapLength)
+        var t: Float = 0.0
+        while t < totalLength {
+            let tEnd = min(totalLength, t + dashLength)
+            if tEnd - t > 0.02 {
+                let start = SCNVector3(p1.x + ux * t, p1.y + uy * t, p1.z + uz * t)
+                let end = SCNVector3(p1.x + ux * tEnd, p1.y + uy * tEnd, p1.z + uz * tEnd)
+                let dash = cylinderBetween(p1: start, p2: end, radius: radius, color: color, emissive: emissive)
+                container.addChildNode(dash)
+            }
+            t += stride
+        }
+        return container
+    }
 
     public static func cylinderBetween(
         p1: SCNVector3,
         p2: SCNVector3,
         radius: CGFloat,
-        color: UIColor
+        color: UIColor,
+        emissive: Bool = false
     ) -> SCNNode {
         let dx = p2.x - p1.x
         let dy = p2.y - p1.y
@@ -533,7 +677,11 @@ public final class MolecularSceneBuilder {
 
         let cylinder = SCNCylinder(radius: radius, height: CGFloat(distance))
         cylinder.radialSegmentCount = 12
-        cylinder.firstMaterial = materialWithColor(color, specular: 0.6)
+        let mat = materialWithColor(color, specular: 0.6)
+        if emissive {
+            mat.emission.contents = color.withAlphaComponent(0.75)
+        }
+        cylinder.firstMaterial = mat
 
         let node = SCNNode(geometry: cylinder)
         node.position = SCNVector3((p1.x + p2.x) / 2.0, (p1.y + p2.y) / 2.0, (p1.z + p2.z) / 2.0)

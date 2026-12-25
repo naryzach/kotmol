@@ -21,6 +21,8 @@
 		A100000C /* PdbParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000C /* PdbParser.swift */; };
 		A100000D /* SampleMolecules.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000D /* SampleMolecules.swift */; };
 		A100000E /* MolecularSceneBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000E /* MolecularSceneBuilder.swift */; };
+		A100000F /* SwiftMolTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000F /* SwiftMolTheme.swift */; };
+		A1000010 /* FocusInteraction.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000010 /* FocusInteraction.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -39,6 +41,8 @@
 		B100000C /* PdbParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Parser/PdbParser.swift"; sourceTree = "<group>"; };
 		B100000D /* SampleMolecules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Samples/SampleMolecules.swift"; sourceTree = "<group>"; };
 		B100000E /* MolecularSceneBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Rendering/MolecularSceneBuilder.swift"; sourceTree = "<group>"; };
+		B100000F /* SwiftMolTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftMolTheme.swift"; sourceTree = "<group>"; };
+		B1000010 /* FocusInteraction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Models/FocusInteraction.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -89,6 +93,7 @@
 				B1000006 /* MainContentView.swift */,
 				B1000007 /* AtomFocusCardView.swift */,
 				B1000008 /* AnnotationsAndNotesSheet.swift */,
+				B100000F /* SwiftMolTheme.swift */,
 			);
 			name = SwiftMolApp;
 			path = SwiftMolApp;
@@ -103,6 +108,7 @@
 				B100000C /* PdbParser.swift */,
 				B100000D /* SampleMolecules.swift */,
 				B100000E /* MolecularSceneBuilder.swift */,
+				B1000010 /* FocusInteraction.swift */,
 			);
 			name = SwiftMolKit;
 			path = SwiftMolKit;
@@ -179,6 +185,8 @@
 				A100000C /* PdbParser.swift in Sources */,
 				A100000D /* SampleMolecules.swift in Sources */,
 				A100000E /* MolecularSceneBuilder.swift in Sources */,
+				A100000F /* SwiftMolTheme.swift in Sources */,
+				A1000010 /* FocusInteraction.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

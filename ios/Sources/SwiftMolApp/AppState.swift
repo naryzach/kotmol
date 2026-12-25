@@ -7,6 +7,7 @@ import SwiftMolKit
 @MainActor
 public final class AppState: ObservableObject {
     @Published public var molecule: Molecule = Molecule.empty
+    @Published public var currentSampleIndex: Int = 0
     @Published public var representation: Representation = .ballAndStick
     @Published public var colorScheme: ColorScheme = .cpk
     @Published public var backgroundTheme: BackgroundTheme = .darkSlate
@@ -19,6 +20,7 @@ public final class AppState: ObservableObject {
     @Published public var labelMode: LabelMode = .none
     @Published public var highlightDisulfides: Bool = true
     @Published public var showPolarContacts: Bool = false
+    @Published public var showFocusedHBonds: Bool = true
 
     @Published public var userNotes: String = ""
     @Published public var customAnnotations: [CustomAnnotation] = []
@@ -26,6 +28,7 @@ public final class AppState: ObservableObject {
 
     @Published public var screenLabels: [ScreenLabelItem] = []
     @Published public var focusedHBonds: [FocusedHBondItem] = []
+    @Published public var focusedHBondPairs: [HBondPair] = []
 
     @Published public var isLoading: Bool = false
     @Published public var statusMessage: String? = nil
@@ -34,7 +37,12 @@ public final class AppState: ObservableObject {
     @Published public var showSampleMenu: Bool = false
     @Published public var showAnnotationSheet: Bool = false
     @Published public var showSettingsSheet: Bool = false
+    @Published public var isTopBarActionsExpanded: Bool = false
     @Published public var isBottomMenuExpanded: Bool = true
+    @Published public var isExtraSettingsExpanded: Bool = false
+
+    /// Incremented to ask MolecularView to smoothly reset the camera back to overview.
+    @Published public var cameraResetToken: Int = 0
 
     private let rcsbClient = RcsbClient()
 
@@ -54,6 +62,7 @@ public final class AppState: ObservableObject {
             depthCueing: depthCueing,
             highlightDisulfides: highlightDisulfides,
             showPolarContacts: showPolarContacts,
+            showFocusedHBonds: showFocusedHBonds,
             labelMode: labelMode,
             focusedAtomSerial: focusedAtom?.serial
         )
@@ -62,10 +71,11 @@ public final class AppState: ObservableObject {
     public func loadSample(index: Int) {
         guard index >= 0 && index < SampleMolecules.samples.count else { return }
         let sample = SampleMolecules.samples[index]
+        self.currentSampleIndex = index
         self.isLoading = true
         let mol = sample.parseMolecule()
         self.molecule = mol
-        self.focusedAtom = nil
+        self.clearAtomFocus()
         self.statusMessage = "Loaded \(sample.name)"
         self.isLoading = false
     }
@@ -76,10 +86,15 @@ public final class AppState: ObservableObject {
             return
         }
         self.isLoading = true
-        let mol = PdbParser.parse(content, defaultId: title)
-        self.molecule = mol
-        self.focusedAtom = nil
-        self.statusMessage = "Loaded \(mol.title) (\(mol.totalAtoms) atoms)"
+        let idName = String(title.uppercased().prefix(12))
+        let mol = PdbParser.parse(content, defaultId: idName.isEmpty ? "CUSTOM" : idName)
+        if mol.atoms.isEmpty {
+            self.statusMessage = "No atoms parsed from \(title)"
+        } else {
+            self.molecule = mol
+            self.clearAtomFocus()
+            self.statusMessage = "Loaded \(mol.title) (\(mol.totalAtoms) atoms)"
+        }
         self.isLoading = false
     }
 
@@ -95,8 +110,8 @@ public final class AppState: ObservableObject {
         do {
             let mol = try await rcsbClient.fetchPdb(pdbId: cleanId)
             self.molecule = mol
-            self.focusedAtom = nil
-            self.statusMessage = "Successfully fetched \(cleanId): \(mol.title)"
+            self.clearAtomFocus()
+            self.statusMessage = "Fetched \(cleanId): \(mol.totalAtoms) atoms, \(mol.totalBonds) bonds"
             self.showFetchDialog = false
         } catch {
             self.statusMessage = "Fetch failed: \(error.localizedDescription)"
@@ -106,21 +121,59 @@ public final class AppState: ObservableObject {
 
     public func selectAtomBySerial(_ serial: Int) {
         if let atom = molecule.atoms.first(where: { $0.serial == serial }) {
-            self.focusedAtom = atom
+            selectAtom(atom)
         }
+    }
+
+    public func selectAtom(_ atom: Atom) {
+        self.focusedAtom = atom
+        self.isTopBarActionsExpanded = false
+        self.recomputeFocusedHBonds()
+    }
+
+    public func recomputeFocusedHBonds() {
+        guard let atom = focusedAtom else {
+            self.focusedHBondPairs = []
+            self.focusedHBonds = []
+            return
+        }
+        self.focusedHBondPairs = molecule.focusedHBondPairs(
+            for: atom,
+            filterWaters: filterWaters
+        )
     }
 
     public func clearAtomFocus() {
         self.focusedAtom = nil
+        self.focusedHBondPairs = []
         self.focusedHBonds = []
     }
 
+    public func requestCameraReset() {
+        clearAtomFocus()
+        isTopBarActionsExpanded = false
+        cameraResetToken += 1
+    }
+
+    public func dismissStatus() {
+        self.statusMessage = nil
+    }
+
     public func addAnnotation(resSeq: Int, resName: String, text: String, colorHex: Int64) {
-        let anno = CustomAnnotation(resSeq: resSeq, resName: resName, text: text, colorHex: colorHex)
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let resolvedName = resName.isEmpty
+            ? (molecule.atoms.first(where: { $0.resSeq == resSeq })?.resName ?? "RES")
+            : resName
+        let anno = CustomAnnotation(resSeq: resSeq, resName: resolvedName, text: trimmed, colorHex: colorHex)
         customAnnotations.append(anno)
     }
 
     public func deleteAnnotation(id: String) {
         customAnnotations.removeAll { $0.id == id }
+    }
+
+    public func clearAllAnnotations() {
+        customAnnotations.removeAll()
     }
 }

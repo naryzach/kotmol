@@ -8,44 +8,34 @@ SwiftMol is the iOS sibling of [KotMol](https://github.com/naryzach/kotmol) and 
 
 ## Features
 
-- **Blazingly Fast 3D Graphics**: Built natively on Apple SceneKit with Phong shading, specular highlights and depth fog.
-- **Flexible PDB Parsing**: Fast pure-Swift PDB parser with $O(N)$ spatial grid covalent bond detection.
-- **Direct RCSB Fetch**: Download any macromolecule directly from the wwPDB / RCSB archive by entering its 4-character identifier (e.g. `1CRN`, `1UBQ`, `4HHB`, `7KRR`).
-- **Dynamic Color Palettes**:
-  - **CPK / Element**: High-contrast atomic coloring.
-  - **Rainbow**: N-terminus to C-terminus spectral gradient.
-  - **Secondary Structure**: Distinct coloring for α-helices, β-sheets, and loops.
-  - **Hydrophobicity**: Warm hydrophobic vs cool hydrophilic grouping.
-  - **By Chain**: Okabe-Ito accessible categorical colors.
-  - **B-Factor (Thermal)**: Continuous cool-to-warm temperature gradient.
-  - **Residue Type**: Acidic, basic, polar, aliphatic, and aromatic groupings.
-- **Comprehensive Representations**:
-  - **Ball & Stick**: Van der Waals spheres with proportional covalent bonds.
-  - **Spacefill (vdW)**: Space-filling van der Waals atomic radii.
-  - **Sticks**: Licorice/stick representation.
-  - **Ribbon (Cartoon)**: $C_\alpha$ cartoon ribbon trajectory.
-  - **Backbone Trace**: $C_\alpha$ backbone ribbon trajectory.
-  - **Wireframe**: High-speed skeletal bond mesh.
-- **OxideMol-Style Interactive Atom Focus**:
-  - Tap any atom to inspect coordinates, B-factor, occupancy, secondary structure, and live hydrogen bonds to nearby partner atoms with distance badges (in Å).
-- **Mobile Touch Controls**:
-  - **1-Finger Drag**: 3D orbit rotation.
-  - **2-Finger Drag**: Viewport pan.
-  - **Pinch**: Smooth dolly zoom.
-  - **Double Tap**: Recenter and reset camera.
-  - **Quick Water Stripper**: One-tap toggle to hide/show solvent water molecules.
-  - **Auto-Spin**: Smooth continuous model rotation.
+- **Scientific Dark HUD Theme**: Exact Tailwind Slate (`#0B0F19` / `#0F172A` / `#1E293B`) + Cyan/Violet palette matching Android KotMol, with monospace telemetry for PDB IDs, formulas, residue codes, and H-bond distances.
+- **Full-Bleed 3D Viewport & Adaptive HUD**:
+  - Floating top-left `⬢ SwiftMol [ID]` identity badge and top-right collapsible vertical action menu (`⋮ / ✕`) with Annotate, Load Local PDB, Fetch PDB, Samples, Auto-Spin, Reset Camera, and Inspector.
+  - Collapsible bottom HUD with molecule metric pills, Representation chips, quick `Sidechains ON/OFF` & `Strip Waters` pills, Color Scheme chips, and an inline **More Display & Curation Settings** accordion — collapsing cleanly into a centered summary capsule (`⬢ 1CRN • 331 atoms • Ball & Stick ^`).
+- **Residue-Level H-Bonds, Local Interaction Pocket & Focus Mode**:
+  - Tap any atom to smoothly recenter and zoom the camera onto the site, inspect residue/atom metadata in the top-anchored Focus Card (with a one-tap `+ Pin` button and live `⚡ H-Bonds (N)` toggle), and reveal the **local interaction pocket** (focused residue + H-bond partner residues) in ball-and-stick even while in Ribbon, Backbone, or Wireframe mode.
+  - Computes residue-level polar contacts across all polar atoms (`N`, `O`, `S`, `F`) within `2.1–3.6 Å`, including water-mediated contacts unless `Strip Waters` is active, rendered with dashed cyan 3D cylinders and distance badges.
+- **3D Labels & Custom Annotations**:
+  - Automatic 3D labels (`Key Sites (S-S)`, `Every 5th Residue`, `All Residues`, `Ligands & Hetero`) and pinned custom 3D residue annotations with live `RES #` preview and one-tap **Clear All**, continuously frame-synced during Auto-Spin and camera transitions.
+- **Flexible PDB Parsing & Direct RCSB Fetch**: Pure-Swift PDB parser with $O(N)$ spatial grid covalent bond detection, local `.pdb` import, bundled samples, and live 4-character wwPDB / RCSB downloads (`1CRN`, `1UBQ`, `4HHB`, `7KRR`).
+- **Representations & Color Schemes**: Ribbon (Cartoon), Ball & Stick, Spacefill (vdW), Sticks, Backbone Trace, and Wireframe; CPK, Rainbow (N→C), Secondary Structure, Hydrophobicity, By Chain, B-Factor Heat, and Residue Type.
 
 ---
 
 ## Building & Testing
 
-### Swift Package Manager (Core Kit)
+### Swift Package Manager (`SwiftMolKit`)
 ```bash
-swift test
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ```
 
-### Xcode Build
+### Xcode Release Build (iOS 16+)
 ```bash
-xcodebuild -project SwiftMol.xcodeproj -scheme SwiftMol -destination "generic/platform=iOS" -configuration Release build
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun xcodebuild \
+  -project SwiftMol.xcodeproj \
+  -scheme SwiftMol \
+  -configuration Release \
+  -destination "generic/platform=iOS" \
+  CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+  build
 ```
