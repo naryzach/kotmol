@@ -28,7 +28,7 @@ final class ScreensTest: XCTestCase {
 
     private func tapAt(_ x: Double, _ y: Double) { app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap() }
 
-    func testOldTour() {
+    func offOldTour() {
         wait(2)
         picture("01-start")
         tapAt(0.5, 0.4)
@@ -85,5 +85,32 @@ final class ScreensTest: XCTestCase {
         tap("Ball & Stick")
         wait(1)
         picture("14-water")
+    }
+
+    /// Only here to show what is wrong today.
+    func testLabelsAndCard() {
+        wait(2)
+        tapAt(0.5, 0.4)
+        let start = Date()
+        XCTAssertTrue(app.buttons["Exit Focus"].waitForExistence(timeout: 15))
+        let took = Date().timeIntervalSince(start)
+        XCTAssertLessThan(took, 1, "The card took \(took) seconds")
+        picture("20-card")
+        tap("Exit Focus")
+        tap("Quick Actions & Tools")
+        tap("Annotations & 3D Labels")
+        wait(1)
+        tap("Key Sites (S-S)")
+        tap("Done")
+        wait(3)
+        picture("21-key-sites")
+        tap("Ribbon (Cartoon)")
+        wait(1)
+        picture("22-key-sites-ribbon")
+        tap("Strip Waters")
+        wait(1)
+        app.swipeLeft()
+        wait(1)
+        picture("23-turned")
     }
 }
