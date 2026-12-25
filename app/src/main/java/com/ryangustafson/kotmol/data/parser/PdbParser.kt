@@ -242,15 +242,17 @@ object PdbParser {
                 }
             }
 
-            // Ions have no bonds, and a water molecule only has those of its own.
+            // Ions have no bonds, metals only have those with carbon that are listed, and a water molecule only has those of its own.
             fun canBond(a: Atom) = !a.element.isIon
+            fun isOrganic(a: Atom) = a.element == Element.CARBON || a.element.isHydrogen
             val grid = AtomGrid(atoms, 3.6f, ::canBond)
             for (i in atoms.indices) {
                 val a = atoms[i]
                 if (canBond(a)) grid.near(i) { j, distance ->
                     val b = atoms[j]
                     if (j > i && distance > 0.5f && distance <= a.element.covRadius + b.element.covRadius + 0.45f &&
-                        (!a.isWater && !b.isWater || a.isSameResidue(b)) && !(a.element.isHydrogen && b.element.isHydrogen)
+                        (!a.isWater && !b.isWater || a.isSameResidue(b)) && !(a.element.isHydrogen && b.element.isHydrogen) &&
+                        !(a.element.isMetal && isOrganic(b)) && !(b.element.isMetal && isOrganic(a))
                     ) found += Bond(i, j)
                 }
             }

@@ -14,6 +14,9 @@ data class Element(
     /** Alkali and alkaline earth metals: they sit near other atoms as ions, without a covalent bond. */
     val isIon: Boolean get() = atomicNumber in IONS
 
+    /** Metals have bonds with nitrogen, oxygen or sulfur, but hardly ever with carbon. */
+    val isMetal: Boolean get() = isIon || atomicNumber == 13 || atomicNumber in 21..31 || atomicNumber in 39..50 || atomicNumber in 57..83
+
     companion object {
         // CPK atomic color scheme matching OxideMol
         val HYDROGEN = Element("H", "Hydrogen", 1, 0xFFFFFF, 1.20f, 0.31f, 1.008f)

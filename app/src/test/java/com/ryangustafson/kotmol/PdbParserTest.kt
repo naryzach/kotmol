@@ -189,6 +189,17 @@ class PdbParserTest {
     }
 
     @Test
+    fun `metals are bonded to nitrogen but not to carbon`() {
+        val mol = Pdb.parse(
+            atom(1, "ZN", "ZN", 1, 0.0, 0.0, 0.0, "ZN", isHetero = true),
+            atom(2, "NE2", "HIS", 2, 2.1, 0.0, 0.0, "N"),
+            atom(3, "CD1", "ILE", 3, 0.0, 2.1, 0.0, "C")
+        )
+        assertEquals(1, mol.totalBonds)
+        assertEquals(setOf(0, 1), mol.bonds.single().let { setOf(it.atom1Index, it.atom2Index) })
+    }
+
+    @Test
     fun `large structures get all their bonds, and quickly`() {
         val text = Pdb.protein(2500)
         val start = System.nanoTime()
