@@ -55,6 +55,7 @@ public struct MainContentView: View {
         .preferredColorScheme(appState.settings.backgroundTheme.isDark ? .dark : .light) // So that the clock can be read.
         .animation(.easeInOut(duration: 0.2), value: appState.settings.focusedIndex)
         .animation(.easeInOut(duration: 0.2), value: appState.message)
+        .animation(.easeInOut(duration: 0.2), value: appState.isMenuOpen)
         .task(id: appState.message) { await dismissLater(appState.message) }
         .sheet(isPresented: $appState.showFetchDialog) { FetchPdbSheet(appState: appState) }
         .sheet(isPresented: $appState.showAnnotationSheet) { AnnotationsAndNotesSheet(appState: appState) }
@@ -96,6 +97,7 @@ public struct MainContentView: View {
             }
             .frame(width: 330, alignment: .leading)
             VStack(alignment: .leading, spacing: 8) { cards }
+                .padding(.top, appState.isMenuOpen ? 46 : 0) // Below the row of buttons.
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.leading, 8)

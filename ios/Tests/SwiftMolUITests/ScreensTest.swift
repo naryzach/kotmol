@@ -83,6 +83,7 @@ final class ScreensTest: XCTestCase {
         picture("10-landscape-focus", after: 2)
         tap("Quick Actions & Tools")
         picture("11-landscape-menu")
+        XCTAssertGreaterThanOrEqual(app.buttons["Exit Focus"].frame.minY, app.buttons["Inspector"].frame.maxY, "The menu covers the card")
     }
 
     func testLooks() {
