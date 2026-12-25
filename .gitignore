@@ -18,3 +18,11 @@
 
 .kotlin
 /.gradle
+
+# iOS build artifacts
+ios/build/
+ios/out/
+ios/releases/
+ios/.build/
+ios/.swiftpm/
+ios/*.xcodeproj/xcuserdata/
