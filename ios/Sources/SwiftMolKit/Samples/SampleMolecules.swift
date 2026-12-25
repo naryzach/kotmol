@@ -14,7 +14,7 @@ public struct SampleEntry: Identifiable, Sendable {
     }
 
     public func parseMolecule() -> Molecule {
-        PdbParser.parse(pdbContent, defaultId: id)
+        (try? PdbParser.parse(pdbContent, defaultId: id)) ?? .empty
     }
 }
 
@@ -35,7 +35,7 @@ public enum SampleMolecules {
         SampleEntry(
             id: "H2O",
             name: "Water Cluster",
-            description: "Hexamer hydrogen-bonding water cluster",
+            description: "Five water molecules around each other",
             pdbContent: waterBoxPdb
         )
     ]
@@ -43,50 +43,60 @@ public enum SampleMolecules {
     public static let caffeinePdb: String = """
 HEADER    SMALL MOLECULE                          01-OCT-26   CAFF
 TITLE     CAFFEINE (1,3,7-TRIMETHYLXANTHINE)
-HETATM    1  C1  CAF A   1      -1.921   0.490   0.000  1.00 20.00           C
-HETATM    2  N1  CAF A   1      -0.640   1.037   0.000  1.00 20.00           N
-HETATM    3  C2  CAF A   1       0.518   0.261   0.000  1.00 20.00           C
-HETATM    4  O1  CAF A   1       1.636   0.781   0.000  1.00 20.00           O
-HETATM    5  N2  CAF A   1       0.301  -1.109   0.000  1.00 20.00           N
-HETATM    6  C3  CAF A   1       1.385  -2.074   0.000  1.00 20.00           C
-HETATM    7  C4  CAF A   1      -1.026  -1.637   0.000  1.00 20.00           C
-HETATM    8  O2  CAF A   1      -1.258  -2.842   0.000  1.00 20.00           O
-HETATM    9  C5  CAF A   1      -2.004  -0.569   0.000  1.00 20.00           C
-HETATM   10  N3  CAF A   1      -3.328  -0.780   0.000  1.00 20.00           N
-HETATM   11  C6  CAF A   1      -3.729  -2.062   0.000  1.00 20.00           C
-HETATM   12  N4  CAF A   1      -2.730  -2.906   0.000  1.00 20.00           N
-HETATM   13  C7  CAF A   1      -0.562   2.502   0.000  1.00 20.00           C
-HETATM   14  C8  CAF A   1      -5.161  -2.392   0.000  1.00 20.00           C
-HETATM   15  H1  CAF A   1      -2.671   1.272   0.000  1.00 20.00           H
-HETATM   16  H2  CAF A   1       2.398  -1.670   0.000  1.00 20.00           H
-HETATM   17  H3  CAF A   1       1.277  -2.704   0.887  1.00 20.00           H
-HETATM   18  H4  CAF A   1       1.277  -2.704  -0.887  1.00 20.00           H
-HETATM   19  H5  CAF A   1      -1.572   2.915   0.000  1.00 20.00           H
-HETATM   20  H6  CAF A   1      -0.038   2.844   0.887  1.00 20.00           H
-HETATM   21  H7  CAF A   1      -0.038   2.844  -0.887  1.00 20.00           H
-HETATM   22  H8  CAF A   1      -5.753  -1.477   0.000  1.00 20.00           H
-HETATM   23  H9  CAF A   1      -5.385  -2.978   0.887  1.00 20.00           H
-HETATM   24  H10 CAF A   1      -5.385  -2.978  -0.887  1.00 20.00           H
-CONECT    1    2    9   15
-CONECT    2    1    3   13
-CONECT    3    2    4    5
-CONECT    4    3
-CONECT    5    3    6    7
-CONECT    6    5   16   17   18
-CONECT    7    5    8   12
+HETATM    1  N1  CFF A   1      -1.375  -1.021  -0.057  1.00 20.00           N
+HETATM    2  C2  CFF A   1      -0.307  -1.684  -0.717  1.00 20.00           C
+HETATM    3  O11 CFF A   1      -0.493  -2.818  -1.209  1.00 20.00           O
+HETATM    4  N3  CFF A   1       0.967  -1.074  -0.820  1.00 20.00           N
+HETATM    5  C4  CFF A   1       1.139   0.187  -0.270  1.00 20.00           C
+HETATM    6  C5  CFF A   1       0.057   0.853   0.392  1.00 20.00           C
+HETATM    7  C6  CFF A   1      -1.262   0.259   0.523  1.00 20.00           C
+HETATM    8  O13 CFF A   1      -2.230   0.799   1.090  1.00 20.00           O
+HETATM    9  N7  CFF A   1       0.560   2.084   0.825  1.00 20.00           N
+HETATM   10  C8  CFF A   1       1.893   2.118   0.419  1.00 20.00           C
+HETATM   11  N9  CFF A   1       2.286   0.997  -0.244  1.00 20.00           N
+HETATM   12  C10 CFF A   1      -2.633  -1.730  -0.006  1.00 20.00           C
+HETATM   13  C12 CFF A   1       2.053  -1.736  -1.493  1.00 20.00           C
+HETATM   14  C14 CFF A   1      -0.152   3.097   1.535  1.00 20.00           C
+HETATM   15  H8  CFF A   1       2.550   2.973   0.623  1.00 20.00           H
+HETATM   16 H101 CFF A   1      -3.380  -1.127   0.573  1.00 20.00           H
+HETATM   17 H102 CFF A   1      -2.481  -2.727   0.488  1.00 20.00           H
+HETATM   18 H103 CFF A   1      -3.009  -1.903  -1.050  1.00 20.00           H
+HETATM   19 H121 CFF A   1       2.918  -1.848  -0.786  1.00 20.00           H
+HETATM   20 H122 CFF A   1       2.379  -1.121  -2.374  1.00 20.00           H
+HETATM   21 H123 CFF A   1       1.719  -2.749  -1.844  1.00 20.00           H
+HETATM   22 H141 CFF A   1      -0.169   4.044   0.930  1.00 20.00           H
+HETATM   23 H142 CFF A   1       0.354   3.298   2.518  1.00 20.00           H
+HETATM   24 H143 CFF A   1      -1.207   2.754   1.720  1.00 20.00           H
+CONECT    1    2    7   12
+CONECT    2    1    3    4
+CONECT    3    2
+CONECT    4    2    5   13
+CONECT    5    4    6   11
+CONECT    6    5    7    9
+CONECT    7    1    6    8
 CONECT    8    7
-CONECT    9    1   10   12
-CONECT   10    9   11
-CONECT   11   10   12   14
-CONECT   12    7    9   11
-CONECT   13    2   19   20   21
-CONECT   14   11   22   23   24
+CONECT    9    6   10   14
+CONECT   10    9   11   15
+CONECT   11    5   10
+CONECT   12    1   16   17   18
+CONECT   13    4   19   20   21
+CONECT   14    9   22   23   24
+CONECT   15   10
+CONECT   16   12
+CONECT   17   12
+CONECT   18   12
+CONECT   19   13
+CONECT   20   13
+CONECT   21   13
+CONECT   22   14
+CONECT   23   14
+CONECT   24   14
 END
 """
 
     public static let waterBoxPdb: String = """
 HEADER    SOLVENT                                 01-OCT-26   H2O 
-TITLE     HEXAMER WATER CLUSTER
+TITLE     WATER CLUSTER
 HETATM    1  O   HOH W   1      -0.000   0.000   0.000  1.00 10.00           O  
 HETATM    2  H1  HOH W   1      -0.757   0.586   0.000  1.00 10.00           H  
 HETATM    3  H2  HOH W   1       0.757   0.586   0.000  1.00 10.00           H  

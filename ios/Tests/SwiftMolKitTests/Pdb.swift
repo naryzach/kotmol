@@ -37,3 +37,11 @@ enum Pdb {
         return lines.joined(separator: "\n")
     }
 }
+
+extension Pdb {
+    static func parse(_ lines: String...) throws -> Molecule { try PdbParser.parse(lines.joined(separator: "\n"), defaultId: "TEST") }
+
+    static let crambin = SampleMolecules.samples[0].parseMolecule()
+    static let caffeine = SampleMolecules.samples[1].parseMolecule()
+    static let water = SampleMolecules.samples[2].parseMolecule()
+}
