@@ -14,14 +14,13 @@ public struct PlaceLabel: Equatable, Sendable {
     /// The pins first, then those that the mode asks for.
     static func of(_ molecule: Molecule, mode: LabelMode, pins: [CustomAnnotation]) -> [PlaceLabel] {
         let atoms = molecule.atoms
-        let hasChains = molecule.totalChains > 1
         let bridged = Set(molecule.disulfideBonds.flatMap { [$0.atom1Index, $0.atom2Index] }.compactMap { molecule.residueIndex(of: $0) })
 
         func label(_ index: Int) -> PlaceLabel {
             let residue = molecule.residues[index]
             let a = atoms[residue.trace ?? (residue.first + residue.last) / 2]
             return PlaceLabel(
-                place: a.place, text: hasChains ? "\(a.residueLabel) \(a.chainId)" : a.residueLabel, detail: nil,
+                place: a.place, text: molecule.residueName(of: a), detail: nil,
                 colorHex: bridged.contains(index) ? gold : cyan, isPin: false
             )
         }
@@ -76,4 +75,9 @@ public struct Room {
         taken.append(box)
         return box
     }
+}
+
+public extension Molecule {
+    /// The residue of an atom, such as "CYS 3", or "CYS 3 A" when there are several chains.
+    func residueName(of atom: Atom) -> String { totalChains > 1 ? "\(atom.residueLabel) \(atom.chainId)" : atom.residueLabel }
 }

@@ -7,7 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		A1000001 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000001 /* AppState.swift */; };
 		A1000002 /* SwiftMolApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000002 /* SwiftMolApp.swift */; };
 		A1000003 /* MolecularView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000003 /* MolecularView.swift */; };
 		A1000004 /* SettingsAndInspectorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000004 /* SettingsAndInspectorSheet.swift */; };
@@ -20,9 +19,22 @@
 		A100000B /* Molecule.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000B /* Molecule.swift */; };
 		A100000C /* PdbParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000C /* PdbParser.swift */; };
 		A100000D /* SampleMolecules.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000D /* SampleMolecules.swift */; };
-		A100000E /* MolecularSceneBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000E /* MolecularSceneBuilder.swift */; };
 		A100000F /* SwiftMolTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000F /* SwiftMolTheme.swift */; };
 		A1000010 /* FocusInteraction.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000010 /* FocusInteraction.swift */; };
+		A1000011 /* AtomGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000011 /* AtomGrid.swift */; };
+		A1000012 /* StructureNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000012 /* StructureNotes.swift */; };
+		A1000013 /* StructureFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000013 /* StructureFile.swift */; };
+		A1000014 /* AtomColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000014 /* AtomColors.swift */; };
+		A1000015 /* Camera.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000015 /* Camera.swift */; };
+		A1000016 /* Drawing.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000016 /* Drawing.swift */; };
+		A1000017 /* Labels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000017 /* Labels.swift */; };
+		A1000018 /* Mesh.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000018 /* Mesh.swift */; };
+		A1000019 /* Ribbon.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000019 /* Ribbon.swift */; };
+		A100001A /* StructureScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100001A /* StructureScene.swift */; };
+		A100001B /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100001B /* AppState.swift */; };
+		A100001C /* ControlPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100001C /* ControlPanel.swift */; };
+		A100001D /* MarksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100001D /* MarksView.swift */; };
+		A100001E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B100001E /* Assets.xcassets */; };
 		A2000001 /* ScreensTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000001 /* ScreensTest.swift */; };
 /* End PBXBuildFile section */
 
@@ -38,7 +50,6 @@
 
 /* Begin PBXFileReference section */
 		C1000001 /* SwiftMol.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SwiftMol.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		B1000001 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppState.swift"; sourceTree = "<group>"; };
 		B1000002 /* SwiftMolApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftMolApp.swift"; sourceTree = "<group>"; };
 		B1000003 /* MolecularView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/MolecularView.swift"; sourceTree = "<group>"; };
 		B1000004 /* SettingsAndInspectorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/SettingsAndInspectorSheet.swift"; sourceTree = "<group>"; };
@@ -51,9 +62,22 @@
 		B100000B /* Molecule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Models/Molecule.swift"; sourceTree = "<group>"; };
 		B100000C /* PdbParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Parser/PdbParser.swift"; sourceTree = "<group>"; };
 		B100000D /* SampleMolecules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Samples/SampleMolecules.swift"; sourceTree = "<group>"; };
-		B100000E /* MolecularSceneBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Rendering/MolecularSceneBuilder.swift"; sourceTree = "<group>"; };
 		B100000F /* SwiftMolTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftMolTheme.swift"; sourceTree = "<group>"; };
 		B1000010 /* FocusInteraction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Models/FocusInteraction.swift"; sourceTree = "<group>"; };
+		B1000011 /* AtomGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Models/AtomGrid.swift"; sourceTree = "<group>"; };
+		B1000012 /* StructureNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Models/StructureNotes.swift"; sourceTree = "<group>"; };
+		B1000013 /* StructureFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Parser/StructureFile.swift"; sourceTree = "<group>"; };
+		B1000014 /* AtomColors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Rendering/AtomColors.swift"; sourceTree = "<group>"; };
+		B1000015 /* Camera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Rendering/Camera.swift"; sourceTree = "<group>"; };
+		B1000016 /* Drawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Rendering/Drawing.swift"; sourceTree = "<group>"; };
+		B1000017 /* Labels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Rendering/Labels.swift"; sourceTree = "<group>"; };
+		B1000018 /* Mesh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Rendering/Mesh.swift"; sourceTree = "<group>"; };
+		B1000019 /* Ribbon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Rendering/Ribbon.swift"; sourceTree = "<group>"; };
+		B100001A /* StructureScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Rendering/StructureScene.swift"; sourceTree = "<group>"; };
+		B100001B /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "State/AppState.swift"; sourceTree = "<group>"; };
+		B100001C /* ControlPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/ControlPanel.swift"; sourceTree = "<group>"; };
+		B100001D /* MarksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/MarksView.swift"; sourceTree = "<group>"; };
+		B100001E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Assets.xcassets"; sourceTree = "<group>"; };
 		B2000001 /* ScreensTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreensTest.swift; sourceTree = "<group>"; };
 		C2000001 /* SwiftMolUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SwiftMolUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -107,7 +131,6 @@
 		E1000004 /* SwiftMolApp */ = {
 			isa = PBXGroup;
 			children = (
-				B1000001 /* AppState.swift */,
 				B1000002 /* SwiftMolApp.swift */,
 				B1000003 /* MolecularView.swift */,
 				B1000004 /* SettingsAndInspectorSheet.swift */,
@@ -116,6 +139,9 @@
 				B1000007 /* AtomFocusCardView.swift */,
 				B1000008 /* AnnotationsAndNotesSheet.swift */,
 				B100000F /* SwiftMolTheme.swift */,
+				B100001C /* ControlPanel.swift */,
+				B100001D /* MarksView.swift */,
+				B100001E /* Assets.xcassets */,
 			);
 			name = SwiftMolApp;
 			path = SwiftMolApp;
@@ -129,8 +155,18 @@
 				B100000B /* Molecule.swift */,
 				B100000C /* PdbParser.swift */,
 				B100000D /* SampleMolecules.swift */,
-				B100000E /* MolecularSceneBuilder.swift */,
 				B1000010 /* FocusInteraction.swift */,
+				B1000011 /* AtomGrid.swift */,
+				B1000012 /* StructureNotes.swift */,
+				B1000013 /* StructureFile.swift */,
+				B1000014 /* AtomColors.swift */,
+				B1000015 /* Camera.swift */,
+				B1000016 /* Drawing.swift */,
+				B1000017 /* Labels.swift */,
+				B1000018 /* Mesh.swift */,
+				B1000019 /* Ribbon.swift */,
+				B100001A /* StructureScene.swift */,
+				B100001B /* AppState.swift */,
 			);
 			name = SwiftMolKit;
 			path = SwiftMolKit;
@@ -154,6 +190,7 @@
 			buildPhases = (
 				H1000001 /* Sources */,
 				D1000001 /* Frameworks */,
+				M1000001 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -219,12 +256,22 @@
 		};
 /* End PBXProject section */
 
+/* Begin PBXResourcesBuildPhase section */
+		M1000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A100001E /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		H1000001 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A1000001 /* AppState.swift in Sources */,
 				A1000002 /* SwiftMolApp.swift in Sources */,
 				A1000003 /* MolecularView.swift in Sources */,
 				A1000004 /* SettingsAndInspectorSheet.swift in Sources */,
@@ -237,9 +284,21 @@
 				A100000B /* Molecule.swift in Sources */,
 				A100000C /* PdbParser.swift in Sources */,
 				A100000D /* SampleMolecules.swift in Sources */,
-				A100000E /* MolecularSceneBuilder.swift in Sources */,
 				A100000F /* SwiftMolTheme.swift in Sources */,
 				A1000010 /* FocusInteraction.swift in Sources */,
+				A1000011 /* AtomGrid.swift in Sources */,
+				A1000012 /* StructureNotes.swift in Sources */,
+				A1000013 /* StructureFile.swift in Sources */,
+				A1000014 /* AtomColors.swift in Sources */,
+				A1000015 /* Camera.swift in Sources */,
+				A1000016 /* Drawing.swift in Sources */,
+				A1000017 /* Labels.swift in Sources */,
+				A1000018 /* Mesh.swift in Sources */,
+				A1000019 /* Ribbon.swift in Sources */,
+				A100001A /* StructureScene.swift in Sources */,
+				A100001B /* AppState.swift in Sources */,
+				A100001C /* ControlPanel.swift in Sources */,
+				A100001D /* MarksView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -324,6 +383,7 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIRequiresFullScreen = YES;
+				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -348,6 +408,7 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIRequiresFullScreen = YES;
+				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

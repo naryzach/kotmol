@@ -45,7 +45,7 @@ private struct Line {
         var low = from, high = min(to, bytes.count)
         while low < high && bytes[low] <= Self.space { low += 1 }
         while high > low && bytes[high - 1] <= Self.space { high -= 1 }
-        return low < high ? low..<high : from..<from
+        return low < high ? low..<high : 0..<0 // The line may end before `from`.
     }
 
     func text(_ from: Int, _ to: Int) -> String { String(decoding: bytes[trimmed(from, to)], as: UTF8.self) }

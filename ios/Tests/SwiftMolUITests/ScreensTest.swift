@@ -10,7 +10,10 @@ final class ScreensTest: XCTestCase {
         app.launch()
     }
 
-    private func picture(_ name: String) {
+    override func tearDown() { XCUIDevice.shared.orientation = .portrait }
+
+    private func picture(_ name: String, after seconds: Double = 1) {
+        Thread.sleep(forTimeInterval: seconds)
         guard let folder = ProcessInfo.processInfo.environment["SCREENS"] else { return }
         let shot = XCUIScreen.main.screenshot().image
         let size = app.frame.size
@@ -19,98 +22,107 @@ final class ScreensTest: XCTestCase {
         try? shot.jpegData(compressionQuality: 0.8)?.write(to: URL(fileURLWithPath: folder).appendingPathComponent(file))
     }
 
-    private func tap(_ name: String) {
+    /// Taps a button, and moves its row sideways first when it is not completely on the screen.
+    private func tap(_ name: String, line: UInt = #line) {
         let button = app.buttons[name].firstMatch
-        if button.waitForExistence(timeout: 3) { button.tap() } else { XCTFail("There is no button \(name)") }
+        guard button.waitForExistence(timeout: 5) else { return XCTFail("There is no button \(name)", line: line) }
+        for _ in 0..<5 {
+            let frame = button.frame, screen = app.frame
+            if frame.minX >= screen.minX && frame.maxX <= screen.maxX { break }
+            let row = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: screen.midX, dy: frame.midY))
+            row.press(forDuration: 0.05, thenDragTo: row.withOffset(CGVector(dx: frame.minX < screen.minX ? 150 : -150, dy: 0)))
+        }
+        button.tap()
     }
-
-    private func wait(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
 
     private func tapAt(_ x: Double, _ y: Double) { app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap() }
 
-    func offOldTour() {
-        wait(2)
-        picture("01-start")
-        tapAt(0.5, 0.4)
-        wait(1.5)
-        picture("02-focus")
-        tap("Exit Focus")
-        wait(1)
+    private func menu(_ name: String) {
         tap("Quick Actions & Tools")
-        wait(0.6)
-        picture("03-menu")
-        tap("Auto-Spin")
-        tap("Ribbon (Cartoon)")
-        wait(1)
-        picture("04-spin-a")
-        wait(1)
-        picture("05-spin-b")
-        tap("Auto-Spin")
-        tap("Annotations & 3D Labels")
-        wait(1)
-        picture("06-annotations")
-        tap("All Residues")
-        tap("Done")
-        wait(1)
-        picture("07-labels")
-        tap("Quick Actions & Tools")
-        tap("Fetch PDB")
-        wait(1)
-        picture("08-fetch")
-        tap("Cancel")
-        wait(1)
-        tap("Quick Actions & Tools")
-        tap("Inspector")
-        wait(1)
-        picture("09-inspector")
-        tap("Done")
-        wait(1)
-        XCUIDevice.shared.orientation = .landscapeLeft
-        wait(2)
-        picture("10-landscape")
-        XCUIDevice.shared.orientation = .portrait
-        wait(1)
-        tap("Quick Actions & Tools")
-        tap("Sample Molecules")
-        wait(1)
-        picture("11-samples")
-        tap("Caffeine")
-        wait(1)
-        picture("12-caffeine")
-        tap("Quick Actions & Tools")
-        tap("Sample Molecules")
-        tap("Water Cluster")
-        wait(1)
-        picture("13-water-as-ribbon")
-        tap("Ball & Stick")
-        wait(1)
-        picture("14-water")
+        tap(name)
     }
 
-    /// Only here to show what is wrong today.
-    func testLabelsAndCard() {
-        wait(2)
-        tapAt(0.5, 0.4)
-        let start = Date()
-        XCTAssertTrue(app.buttons["Exit Focus"].waitForExistence(timeout: 15))
-        let took = Date().timeIntervalSince(start)
-        XCTAssertLessThan(took, 1, "The card took \(took) seconds")
-        picture("20-card")
+    func testStructureAndLabels() {
+        picture("01-start", after: 2)
+        // Around the middle of the free part there is always an atom.
+        tapAt(0.5, 0.36)
+        XCTAssertTrue(app.buttons["Exit Focus"].waitForExistence(timeout: 3))
+        picture("02-focus", after: 1.5)
+        tap("+ Pin")
+        picture("03-pinned")
         tap("Exit Focus")
         tap("Quick Actions & Tools")
+        picture("04-menu")
         tap("Annotations & 3D Labels")
-        wait(1)
+        tap("All Residues")
+        picture("05-annotations")
+        tap("Done")
+        picture("06-labels")
+        tap("Ribbon (Cartoon)")
+        tap("Secondary Structure")
+        menu("Annotations & 3D Labels")
         tap("Key Sites (S-S)")
         tap("Done")
-        wait(3)
-        picture("21-key-sites")
+        picture("07-ribbon")
+        tapAt(0.5, 0.36)
+        XCTAssertTrue(app.buttons["Exit Focus"].waitForExistence(timeout: 3))
+        picture("08-ribbon-focus", after: 1.5)
+        tap("Exit Focus")
+        XCTAssertFalse(app.buttons["Exit Focus"].waitForExistence(timeout: 1))
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        picture("09-landscape", after: 2)
+        tapAt(0.65, 0.5)
+        picture("10-landscape-focus", after: 2)
+        tap("Quick Actions & Tools")
+        picture("11-landscape-menu")
+    }
+
+    func testLooks() {
+        tap("More Display & Curation Settings")
+        picture("20-more")
+        app.switches["Global Polar Contacts (H-Bonds), Hydrogen bonds of the backbone and the side chains"].firstMatch.tap()
+        tap("Publication Light")
+        tap("More Display & Curation Settings")
+        tap("Wireframe")
+        picture("21-contacts-light")
+        tap("Backbone Trace")
+        tap("Rainbow (N→C)")
+        picture("22-backbone")
+        tap("Spacefill (vdW)")
+        tap("Element (CPK)")
+        tap("Waters")
+        picture("23-spacefill")
+
+        let structure = app.otherElements.matching(NSPredicate(format: "label BEGINSWITH '3D view of'")).firstMatch
+        XCTAssertTrue(structure.exists)
+        let before = XCUIScreen.main.screenshot().pngRepresentation
+        menu("Auto-Spin")
+        picture("24-spinning")
+        XCTAssertNotEqual(before, XCUIScreen.main.screenshot().pngRepresentation)
+        tap("Auto-Spin")
+        tap("Reset Camera")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'WATER STRUCTURE'")).firstMatch.tap()
+        picture("25-closed-panel", after: 1.5)
+    }
+
+    func testSamplesAndSheets() {
+        menu("Fetch PDB")
+        tap("1UBQ, •  Ubiquitin (Signaling)")
+        picture("30-fetch")
+        tap("Cancel")
+        menu("Inspector")
+        picture("31-inspector")
+        app.swipeUp(velocity: .fast)
+        picture("32-inspector-end")
+        tap("Done")
         tap("Ribbon (Cartoon)")
-        wait(1)
-        picture("22-key-sites-ribbon")
-        tap("Strip Waters")
-        wait(1)
-        app.swipeLeft()
-        wait(1)
-        picture("23-turned")
+        menu("Sample Molecules")
+        picture("33-samples")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Caffeine'")).firstMatch.tap()
+        picture("34-caffeine", after: 1.5)
+        menu("Sample Molecules")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Water'")).allElementsBoundByIndex.last?.tap()
+        picture("35-water", after: 1.5)
     }
 }

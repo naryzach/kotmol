@@ -1,748 +1,238 @@
-import SwiftUI
 import SceneKit
+import SwiftUI
 import UIKit
 #if canImport(SwiftMolKit)
 import SwiftMolKit
 #endif
 
-public struct ScreenLabelItem: Identifiable, Equatable, Sendable {
-    public var id: String { "\(serial)_\(text)_\(isCustom ? "c" : "a")" }
-    public let serial: Int
-    public let text: String
-    public let subText: String?
-    public let screenX: CGFloat
-    public let screenY: CGFloat
-    public let depth: Float
-    public let color: Color
-    public let isKeySite: Bool
-    public let isCustom: Bool
+/// From where the structure is seen right now. Only the marks over the structure follow this, not the whole screen.
+@MainActor
+final class ViewPort: ObservableObject {
+    @Published fileprivate(set) var view: Projection?
+    fileprivate(set) var drawing: Drawing?
+    fileprivate(set) var free: Box?
 }
 
-public struct FocusedHBondItem: Identifiable, Equatable, Sendable {
-    public var id: String {
-        let lo = min(atomA.serial, atomB.serial)
-        let hi = max(atomA.serial, atomB.serial)
-        return "\(lo)-\(hi)"
-    }
-    public let atomA: Atom
-    public let atomB: Atom
-    public let distance: Float
-    public let screenX1: CGFloat
-    public let screenY1: CGFloat
-    public let screenX2: CGFloat
-    public let screenY2: CGFloat
-    public var midScreenX: CGFloat { (screenX1 + screenX2) / 2.0 }
-    public var midScreenY: CGFloat { (screenY1 + screenY2) / 2.0 }
-}
-
-public struct MolecularView: UIViewRepresentable {
+/// The structure. One finger turns it, two move and zoom it, a tap looks at an atom.
+struct MolecularView: UIViewRepresentable {
     @ObservedObject var appState: AppState
+    let port: ViewPort
+    /// What the bars and panels leave of the screen, as soon as that is known.
+    let free: Box?
 
-    public func makeUIView(context: Context) -> SCNView {
-        let scnView = SCNView()
-        scnView.backgroundColor = UIColor.clear
-        scnView.antialiasingMode = .multisampling4X
-        scnView.preferredFramesPerSecond = 60
-        scnView.delegate = context.coordinator
-        scnView.rendersContinuously = false
-        scnView.isPlaying = false
+    func makeCoordinator() -> Coordinator { Coordinator(appState, port) }
 
-        // Setup Camera
-        let cameraNode = SCNNode()
-        cameraNode.name = "camera"
-        let camera = SCNCamera()
-        camera.zNear = 1.0
-        camera.zFar = 1200.0
-        camera.fieldOfView = 45.0
-        cameraNode.camera = camera
-        context.coordinator.cameraNode = cameraNode
+    func makeUIView(context: Context) -> SCNView { context.coordinator.pane }
 
-        context.coordinator.setupGestures(on: scnView)
-        context.coordinator.scnView = scnView
+    func updateUIView(_ view: SCNView, context: Context) { context.coordinator.update(free: free) }
 
-        context.coordinator.updateScene(with: appState, forceRebuild: true)
+    static func dismantleUIView(_ view: SCNView, coordinator: Coordinator) { coordinator.stop() }
 
-        return scnView
+    final class Pane: SCNView {
+        var onNewSize: () -> Void = {}
+        private var size = CGSize.zero
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard bounds.size != size else { return }
+            size = bounds.size
+            onNewSize()
+        }
     }
 
-    public func updateUIView(_ uiView: SCNView, context: Context) {
-        context.coordinator.updateScene(with: appState, forceRebuild: false)
+    /// Everything that takes time to make.
+    private struct Picture: @unchecked Sendable {
+        let drawing: Drawing
+        let geometry: SCNGeometry?
+
+        init(_ molecule: Molecule, _ settings: RenderSettings) {
+            drawing = Drawing(molecule, settings)
+            geometry = StructureScene.geometry(of: drawing.mesh)
+        }
     }
 
-    public func makeCoordinator() -> Coordinator {
-        Coordinator(appState: appState)
+    /// The display link keeps its target alive, so that must not be the coordinator itself.
+    @MainActor
+    private final class Ticker: NSObject {
+        weak var owner: Coordinator?
+
+        @objc func tick(_ link: CADisplayLink) { owner?.tick(link) }
     }
 
-    public final class Coordinator: NSObject, SCNSceneRendererDelegate {
-        var appState: AppState
-        weak var scnView: SCNView?
-        var cameraNode: SCNNode?
-        var moleculeNode: SCNNode?
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        let pane = Pane()
+        private let appState: AppState
+        private let port: ViewPort
+        private let structure = StructureScene()
+        private var motion = CameraMotion()
 
-        private var lastMoleculeId: String = ""
-        private var lastMoleculeAtomCount: Int = -1
-        private var lastRepresentation: Representation?
-        private var lastColorScheme: ColorScheme?
-        private var lastBackgroundTheme: BackgroundTheme?
-        private var lastFilterWaters: Bool?
-        private var lastFilterHydrogens: Bool?
-        private var lastFilterLigands: Bool?
-        private var lastFilterSideChains: Bool?
-        private var lastHighlightDisulfides: Bool?
-        private var lastShowPolarContacts: Bool?
-        private var lastShowFocusedHBonds: Bool?
-        private var lastFocusedAtomSerial: Int?
-        private var lastDepthCueing: Bool?
-        private var lastLabelMode: LabelMode?
-        private var lastAnnotationsCount: Int = -1
-        private var lastCameraResetToken: Int = 0
+        private var drawing: Drawing?
+        private var drawnSettings: RenderSettings?
+        private var isBuilding = false
 
-        // Orbit & camera state (accessed from main thread and SceneKit render callback)
-        private let stateLock = NSLock()
-        private var rotX: Float = 0.26
-        private var rotY: Float = 0.44
-        private var panX: Float = 0.0
-        private var panY: Float = 0.0
-        private var zoomDist: Float = 50.0
-        private var autoSpinEnabled: Bool = false
+        private var sizeOfFree = CGSize.zero
+        private var focus: Int?
+        private var resets = 0
+        private var hadTwoFingers = false
 
-        // Smooth camera animation state
-        private var savedOverviewPanX: Float?
-        private var savedOverviewPanY: Float?
-        private var savedOverviewZoom: Float?
-        private var animTargetRotX: Float?
-        private var animTargetRotY: Float?
-        private var animTargetPanX: Float?
-        private var animTargetPanY: Float?
-        private var animTargetZoom: Float?
-        private var lastFrameTime: TimeInterval = 0
-        private var overlayUpdatePending: Bool = false
+        private let ticker = Ticker()
+        private var link: CADisplayLink?
+        private var lastTick: CFTimeInterval = 0
 
-        init(appState: AppState) {
+        init(_ appState: AppState, _ port: ViewPort) {
             self.appState = appState
+            self.port = port
             super.init()
-        }
 
-        @MainActor
-        func setupGestures(on view: SCNView) {
-            // 1-finger Pan for Orbit rotation
-            let panGesture = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
-            panGesture.maximumNumberOfTouches = 1
-            view.addGestureRecognizer(panGesture)
-
-            // 2-finger Pan for Camera Translation
-            let twoFingerPan = UIPanGestureRecognizer(target: self, action: #selector(handleTwoFingerPan(_:)))
-            twoFingerPan.minimumNumberOfTouches = 2
-            twoFingerPan.maximumNumberOfTouches = 2
-            view.addGestureRecognizer(twoFingerPan)
-
-            // Pinch Gesture for Zoom
-            let pinchGesture = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
-            view.addGestureRecognizer(pinchGesture)
-
-            // Tap Gesture for Atom Picking & Menu Toggle
-            let tapGesture = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
-            view.addGestureRecognizer(tapGesture)
-
-            // Double Tap to Recenter Camera
-            let doubleTapGesture = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
-            doubleTapGesture.numberOfTapsRequired = 2
-            tapGesture.require(toFail: doubleTapGesture)
-            view.addGestureRecognizer(doubleTapGesture)
-        }
-
-        private func cancelCameraAnimationLocked() {
-            animTargetRotX = nil
-            animTargetRotY = nil
-            animTargetPanX = nil
-            animTargetPanY = nil
-            animTargetZoom = nil
-        }
-
-        private func hasActiveAnimationLocked() -> Bool {
-            animTargetPanX != nil || animTargetPanY != nil || animTargetZoom != nil ||
-            animTargetRotX != nil || animTargetRotY != nil
-        }
-
-        @MainActor
-        private func syncPlaybackState() {
-            guard let view = scnView else { return }
-            stateLock.lock()
-            let shouldPlay = autoSpinEnabled || hasActiveAnimationLocked()
-            if !shouldPlay {
-                lastFrameTime = 0
+            pane.scene = structure.scene
+            pane.pointOfView = structure.eye
+            pane.antialiasingMode = .multisampling4X
+            pane.backgroundColor = .black
+            pane.isAccessibilityElement = true
+            pane.onNewSize = { [weak self] in
+                guard let self else { return }
+                if let free = self.motion.free, self.sizeOfFree != .zero { self.motion.setFree(free, smoothly: false) }
+                self.wake()
             }
-            stateLock.unlock()
-            if view.isPlaying != shouldPlay {
-                view.isPlaying = shouldPlay
+
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
+            pan.maximumNumberOfTouches = 2
+            let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinch(_:)))
+            for gesture in [pan, pinch] { gesture.delegate = self }
+            let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTap(_:)))
+            doubleTap.numberOfTapsRequired = 2
+            let tap = UITapGestureRecognizer(target: self, action: #selector(tap(_:)))
+            tap.require(toFail: doubleTap)
+            for gesture in [pan, pinch, doubleTap, tap] { pane.addGestureRecognizer(gesture) }
+
+            ticker.owner = self
+            let link = CADisplayLink(target: ticker, selector: #selector(Ticker.tick(_:)))
+            link.isPaused = true
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
+
+        func stop() { link?.invalidate() }
+
+        /// Something was set. What follows from it is done with the next frame, because the screen is just being laid out.
+        func update(free: Box?) {
+            if let free {
+                motion.setFree(free, smoothly: pane.bounds.size == sizeOfFree)
+                sizeOfFree = pane.bounds.size
             }
-        }
-
-        @MainActor
-        @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
-            guard let view = scnView else { return }
-            let translation = gesture.translation(in: view)
-            let sensitivity: Float = 0.008
-
-            stateLock.lock()
-            cancelCameraAnimationLocked()
-            rotY += Float(translation.x) * sensitivity
-            rotX += Float(translation.y) * sensitivity
-            rotX = max(-Float.pi / 2.2, min(Float.pi / 2.2, rotX))
-            stateLock.unlock()
-
-            applyCurrentTransform()
-            syncPlaybackState()
-            updateOverlays()
-            gesture.setTranslation(.zero, in: view)
-        }
-
-        @MainActor
-        @objc func handleTwoFingerPan(_ gesture: UIPanGestureRecognizer) {
-            guard let view = scnView else { return }
-            let translation = gesture.translation(in: view)
-            let factor: Float = 0.04
-
-            stateLock.lock()
-            cancelCameraAnimationLocked()
-            panX -= Float(translation.x) * factor
-            panY += Float(translation.y) * factor
-            stateLock.unlock()
-
-            applyCurrentTransform()
-            syncPlaybackState()
-            updateOverlays()
-            gesture.setTranslation(.zero, in: view)
-        }
-
-        @MainActor
-        @objc func handlePinch(_ gesture: UIPinchGestureRecognizer) {
-            let scale = Float(gesture.scale)
-            if gesture.state == .changed {
-                stateLock.lock()
-                cancelCameraAnimationLocked()
-                zoomDist /= max(0.2, min(3.0, scale))
-                zoomDist = max(5.0, min(350.0, zoomDist))
-                stateLock.unlock()
-
-                gesture.scale = 1.0
-                applyCurrentTransform()
-                syncPlaybackState()
-                updateOverlays()
-            }
-        }
-
-        @MainActor
-        @objc func handleTap(_ gesture: UITapGestureRecognizer) {
-            guard let view = scnView else { return }
-            let point = gesture.location(in: view)
-
-            // 1. SceneKit raycast hit test against rendered atom spheres / joints
-            let hitResults = view.hitTest(point, options: [
-                .searchMode: SCNHitTestSearchMode.all.rawValue,
-                .boundingBoxOnly: false
-            ])
-
-            for hit in hitResults {
-                var current: SCNNode? = hit.node
-                while let node = current {
-                    if let name = node.name, name.hasPrefix("atom_"),
-                       let serialStr = name.split(separator: "_").last,
-                       let serial = Int(serialStr),
-                       let tappedAtom = appState.molecule.atoms.first(where: { $0.serial == serial }) {
-                        focusCamera(on: tappedAtom)
-                        appState.selectAtom(tappedAtom)
-                        updateOverlays()
-                        return
-                    }
-                    current = node.parent
+            if let drawing, drawing.molecule === appState.molecule {
+                if appState.settings.focusedIndex != focus {
+                    focus = appState.settings.focusedIndex
+                    if let atom = appState.focusedAtom { motion.focus(on: atom, extent: drawing.molecule.maxExtent) } else { motion.leaveFocus() }
+                }
+                if appState.resets != resets {
+                    resets = appState.resets
+                    motion.reset()
                 }
             }
-
-            // 2. Screen-space fallback picker (so Ribbon / Wireframe atoms remain tappable)
-            if let fallbackAtom = pickClosestVisibleAtom(at: point, in: view) {
-                focusCamera(on: fallbackAtom)
-                appState.selectAtom(fallbackAtom)
-                updateOverlays()
-                return
-            }
-
-            // 3. Tapped empty space: clear focus (restoring overview) or toggle bottom HUD
-            if appState.focusedAtom != nil {
-                restoreOverviewCamera()
-                appState.clearAtomFocus()
-            } else {
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
-                    appState.isBottomMenuExpanded.toggle()
-                }
-            }
-            updateOverlays()
+            pane.accessibilityLabel = "3D view of \(appState.molecule.title)"
+            build()
+            wake()
         }
 
-        @MainActor
-        private func pickClosestVisibleAtom(at point: CGPoint, in view: SCNView) -> Atom? {
-            guard let mol = moleculeNode else { return nil }
-            let filterWaters = appState.filterWaters
-            let filterHydrogens = appState.filterHydrogens
-            let filterLigands = appState.filterLigands
-
-            var bestAtom: Atom?
-            var bestDistSq: CGFloat = 34.0 * 34.0
-            var bestDepth: Float = Float.greatestFiniteMagnitude
-
-            for atom in appState.molecule.atoms {
-                if filterWaters && atom.isWater { continue }
-                if filterHydrogens && atom.element.symbol == "H" { continue }
-                if filterLigands && atom.isHetero && !atom.isWater { continue }
-
-                let local = SCNVector3(atom.x, atom.y, atom.z)
-                let world = mol.convertPosition(local, to: nil)
-                let projected = view.projectPoint(world)
-                guard projected.z > 0 && projected.z < 1.0 else { continue }
-
-                let dx = CGFloat(projected.x) - point.x
-                let dy = CGFloat(projected.y) - point.y
-                let distSq = dx * dx + dy * dy
-                if distSq < bestDistSq || (distSq < bestDistSq * 1.4 && projected.z < bestDepth - 0.03) {
-                    bestDistSq = distSq
-                    bestDepth = projected.z
-                    bestAtom = atom
-                }
+        /// Makes the triangles for what is set: one after the other, and not on the main thread.
+        private func build() {
+            let molecule = appState.molecule, settings = appState.settings
+            guard !isBuilding, drawing?.molecule !== molecule || drawnSettings != settings else { return }
+            isBuilding = true
+            Task { [weak self] in
+                let picture = await Task.detached(priority: .userInitiated) { Picture(molecule, settings) }.value
+                guard let self else { return }
+                self.isBuilding = false
+                if molecule === self.appState.molecule { self.show(picture, settings) }
+                self.build() // Something else may have been set in the meantime.
             }
-            return bestAtom
         }
 
-        @MainActor
-        @objc func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
-            appState.requestCameraReset()
+        private func show(_ picture: Picture, _ settings: RenderSettings) {
+            if drawing?.molecule !== picture.drawing.molecule {
+                motion.start()
+                focus = nil
+                resets = appState.resets
+            }
+            drawing = picture.drawing
+            drawnSettings = settings
+            structure.show(picture.geometry, on: settings.backgroundTheme)
+            update(free: nil)
         }
 
-        @MainActor
-        private func focusCamera(on atom: Atom) {
-            guard let mol = moleculeNode else { return }
+        // MARK: - Frames
 
-            // Compute atom's rotated position in world space (moleculeNode is centered at origin)
-            let localPos = SCNVector3(atom.x, atom.y, atom.z)
-            let worldPos = mol.convertPosition(localPos, to: nil)
+        private func wake() { link?.isPaused = false }
 
-            stateLock.lock()
-            if savedOverviewZoom == nil {
-                savedOverviewPanX = panX
-                savedOverviewPanY = panY
-                savedOverviewZoom = zoomDist
+        func tick(_ link: CADisplayLink) {
+            let time = lastTick == 0 ? 1 / 60 : min(link.timestamp - lastTick, 0.05)
+            lastTick = link.timestamp
+            motion.step(Float(time), isSpinning: appState.autoSpin)
+            if let projection {
+                structure.look(projection, hasFog: appState.depthCueing)
+                port.drawing = drawing
+                port.free = motion.free
+                port.view = projection
             }
-
-            let extent = max(8.0, appState.molecule.maxExtent)
-            let targetZoom = max(12.0, min(zoomDist * 0.55, max(16.0, extent * 1.15)))
-            // Slight downward offset on camera Y shifts focused residue slightly below the top Focus Card
-            animTargetPanX = worldPos.x
-            animTargetPanY = worldPos.y + targetZoom * 0.06
-            animTargetZoom = targetZoom
-            animTargetRotX = nil
-            animTargetRotY = nil
-            stateLock.unlock()
-
-            syncPlaybackState()
+            if !motion.isMoving && !appState.autoSpin {
+                link.isPaused = true
+                lastTick = 0
+            }
         }
 
-        @MainActor
-        private func restoreOverviewCamera() {
-            stateLock.lock()
-            if let savedZoom = savedOverviewZoom {
-                animTargetPanX = savedOverviewPanX ?? 0.0
-                animTargetPanY = savedOverviewPanY ?? 0.0
-                animTargetZoom = savedZoom
-                savedOverviewPanX = nil
-                savedOverviewPanY = nil
-                savedOverviewZoom = nil
-            }
-            stateLock.unlock()
-
-            syncPlaybackState()
+        private var projection: Projection? {
+            guard let drawing, pane.bounds.width > 0, pane.bounds.height > 0, motion.free != nil else { return nil }
+            return Projection(
+                camera: motion.camera, extent: drawing.molecule.maxExtent, width: Float(pane.bounds.width), height: Float(pane.bounds.height), free: motion.free
+            )
         }
 
-        @MainActor
-        private func animateResetCamera() {
-            let extent = appState.molecule.maxExtent
-            stateLock.lock()
-            savedOverviewPanX = nil
-            savedOverviewPanY = nil
-            savedOverviewZoom = nil
-            animTargetRotX = 0.26
-            animTargetRotY = 0.44
-            animTargetPanX = 0.0
-            animTargetPanY = 0.0
-            animTargetZoom = max(22.0, extent * 2.8)
-            stateLock.unlock()
+        // MARK: - Fingers
 
-            syncPlaybackState()
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            !(gesture is UITapGestureRecognizer) && !(other is UITapGestureRecognizer)
         }
 
-        @MainActor
-        func updateScene(with state: AppState, forceRebuild: Bool) {
-            guard let view = scnView else { return }
-
-            let settings = state.renderSettings
-
-            let moleculeChanged = lastMoleculeId != state.molecule.id || lastMoleculeAtomCount != state.molecule.totalAtoms
-            let filterWatersChanged = lastFilterWaters != settings.filterWaters
-            let focusChanged = lastFocusedAtomSerial != settings.focusedAtomSerial
-            let overlaysInputChanged = lastLabelMode != settings.labelMode || lastAnnotationsCount != state.customAnnotations.count
-
-            let needsRebuild = forceRebuild || moleculeChanged ||
-                lastRepresentation != settings.representation ||
-                lastColorScheme != settings.colorScheme ||
-                lastBackgroundTheme != settings.backgroundTheme ||
-                filterWatersChanged ||
-                lastFilterHydrogens != settings.filterHydrogens ||
-                lastFilterLigands != settings.filterLigands ||
-                lastFilterSideChains != settings.filterSideChains ||
-                lastHighlightDisulfides != settings.highlightDisulfides ||
-                lastShowPolarContacts != settings.showPolarContacts ||
-                lastShowFocusedHBonds != settings.showFocusedHBonds ||
-                focusChanged ||
-                lastDepthCueing != settings.depthCueing
-
-            // Handle external focus clear (e.g., tapping ✕ on the Focus Card)
-            if focusChanged && settings.focusedAtomSerial == nil && lastFocusedAtomSerial != nil && !moleculeChanged {
-                restoreOverviewCamera()
+        @objc private func pan(_ gesture: UIPanGestureRecognizer) {
+            if gesture.state == .began { hadTwoFingers = false }
+            let way = gesture.translation(in: pane)
+            gesture.setTranslation(.zero, in: pane)
+            guard gesture.state == .began || gesture.state == .changed else { return }
+            if gesture.numberOfTouches > 1 {
+                hadTwoFingers = true
+                if let projection { motion.move(projection, Float(way.x), Float(way.y)) }
+            } else if !hadTwoFingers { // The finger that is left over after a pinch does nothing.
+                motion.turn(Float(way.x) * 0.46, Float(way.y) * 0.46)
             }
+            wake()
+        }
 
-            if filterWatersChanged && state.focusedAtom != nil {
-                DispatchQueue.main.async { [weak state] in
-                    state?.recomputeFocusedHBonds()
-                }
-            }
+        @objc private func pinch(_ gesture: UIPinchGestureRecognizer) {
+            guard gesture.state == .changed, gesture.numberOfTouches > 1, let projection else { return }
+            let center = gesture.location(in: pane)
+            motion.move(projection, 0, 0, spread: Float(gesture.scale), x: Float(center.x), y: Float(center.y))
+            gesture.scale = 1
+            wake()
+        }
 
-            if needsRebuild {
-                lastMoleculeId = state.molecule.id
-                lastMoleculeAtomCount = state.molecule.totalAtoms
-                lastRepresentation = settings.representation
-                lastColorScheme = settings.colorScheme
-                lastBackgroundTheme = settings.backgroundTheme
-                lastFilterWaters = settings.filterWaters
-                lastFilterHydrogens = settings.filterHydrogens
-                lastFilterLigands = settings.filterLigands
-                lastFilterSideChains = settings.filterSideChains
-                lastHighlightDisulfides = settings.highlightDisulfides
-                lastShowPolarContacts = settings.showPolarContacts
-                lastShowFocusedHBonds = settings.showFocusedHBonds
-                lastFocusedAtomSerial = settings.focusedAtomSerial
-                lastDepthCueing = settings.depthCueing
-
-                let scene = MolecularSceneBuilder.buildScene(molecule: state.molecule, settings: settings)
-                if let camera = cameraNode {
-                    camera.removeFromParentNode()
-                    scene.rootNode.addChildNode(camera)
-                }
-                view.scene = scene
-                self.moleculeNode = scene.rootNode.childNode(withName: "moleculeRoot", recursively: true)
-
-                if moleculeChanged {
-                    let extent = state.molecule.maxExtent
-                    stateLock.lock()
-                    cancelCameraAnimationLocked()
-                    savedOverviewPanX = nil
-                    savedOverviewPanY = nil
-                    savedOverviewZoom = nil
-                    rotX = 0.26
-                    rotY = 0.44
-                    panX = 0.0
-                    panY = 0.0
-                    zoomDist = max(22.0, extent * 2.8)
-                    stateLock.unlock()
-                }
-                applyCurrentTransform()
-            }
-
-            // Camera Reset trigger from Top Bar menu
-            if lastCameraResetToken != state.cameraResetToken {
-                lastCameraResetToken = state.cameraResetToken
-                animateResetCamera()
-            }
-
-            // Sync Auto-Spin flag (driven in renderer(_:updateAtTime:) so 2D overlays stay in lockstep)
-            stateLock.lock()
-            autoSpinEnabled = state.autoSpin
-            stateLock.unlock()
-            syncPlaybackState()
-
-            if needsRebuild || overlaysInputChanged {
-                lastLabelMode = settings.labelMode
-                lastAnnotationsCount = state.customAnnotations.count
-                DispatchQueue.main.async { [weak self] in
-                    self?.updateOverlays()
+        @objc private func tap(_ gesture: UITapGestureRecognizer) {
+            guard let drawing, drawing.molecule === appState.molecule, let projection else { return }
+            let point = gesture.location(in: pane)
+            withAnimation(.easeInOut(duration: 0.2)) {
+                if let atom = drawing.pick(projection, x: Float(point.x), y: Float(point.y), reach: 24) {
+                    appState.focus(on: atom)
+                } else if appState.isMenuOpen {
+                    appState.isMenuOpen = false
+                } else if appState.focusedAtom != nil {
+                    appState.focus(on: nil)
+                } else {
+                    appState.isPanelOpen.toggle()
                 }
             }
         }
 
-        private func applyCurrentTransform() {
-            stateLock.lock()
-            let px = panX
-            let py = panY
-            let zd = zoomDist
-            let rx = rotX
-            let ry = rotY
-            stateLock.unlock()
-
-            cameraNode?.position = SCNVector3(px, py, zd)
-            moleculeNode?.eulerAngles = SCNVector3(rx, ry, 0.0)
-        }
-
-        // MARK: - SCNSceneRendererDelegate (Frame-synced Auto-Spin, Camera Animation & Overlays)
-
-        public func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
-            stateLock.lock()
-            let dt: Float
-            if lastFrameTime == 0 {
-                dt = 1.0 / 60.0
-            } else {
-                dt = Float(max(0.001, min(0.05, time - lastFrameTime)))
-            }
-            lastFrameTime = time
-
-            var changed = false
-
-            if autoSpinEnabled {
-                rotY += dt * 0.42
-                if rotY > Float.pi * 2 {
-                    rotY -= Float.pi * 2
-                }
-                changed = true
-            }
-
-            // Smooth exponential interpolation matching OxideMol / KotMol feel
-            let alpha = min(1.0, 1.0 - exp(-9.5 * dt))
-
-            if let targetX = animTargetPanX {
-                panX += (targetX - panX) * alpha
-                if abs(targetX - panX) < 0.015 {
-                    panX = targetX
-                    animTargetPanX = nil
-                }
-                changed = true
-            }
-            if let targetY = animTargetPanY {
-                panY += (targetY - panY) * alpha
-                if abs(targetY - panY) < 0.015 {
-                    panY = targetY
-                    animTargetPanY = nil
-                }
-                changed = true
-            }
-            if let targetZ = animTargetZoom {
-                zoomDist += (targetZ - zoomDist) * alpha
-                if abs(targetZ - zoomDist) < 0.03 {
-                    zoomDist = targetZ
-                    animTargetZoom = nil
-                }
-                changed = true
-            }
-            if let targetRX = animTargetRotX {
-                rotX += (targetRX - rotX) * alpha
-                if abs(targetRX - rotX) < 0.005 {
-                    rotX = targetRX
-                    animTargetRotX = nil
-                }
-                changed = true
-            }
-            if let targetRY = animTargetRotY {
-                rotY += (targetRY - rotY) * alpha
-                if abs(targetRY - rotY) < 0.005 {
-                    rotY = targetRY
-                    animTargetRotY = nil
-                }
-                changed = true
-            }
-
-            let px = panX
-            let py = panY
-            let zd = zoomDist
-            let rx = rotX
-            let ry = rotY
-            let stillActive = autoSpinEnabled || hasActiveAnimationLocked()
-            let shouldScheduleOverlay = changed && !overlayUpdatePending
-            if shouldScheduleOverlay {
-                overlayUpdatePending = true
-            }
-            stateLock.unlock()
-
-            if changed {
-                SCNTransaction.begin()
-                SCNTransaction.disableActions = true
-                cameraNode?.position = SCNVector3(px, py, zd)
-                moleculeNode?.eulerAngles = SCNVector3(rx, ry, 0.0)
-                SCNTransaction.commit()
-            }
-
-            if shouldScheduleOverlay {
-                DispatchQueue.main.async { [weak self] in
-                    guard let self = self else { return }
-                    self.stateLock.lock()
-                    self.overlayUpdatePending = false
-                    self.stateLock.unlock()
-                    self.updateOverlays()
-                    if !stillActive {
-                        self.syncPlaybackState()
-                    }
-                }
-            } else if !stillActive {
-                DispatchQueue.main.async { [weak self] in
-                    self?.syncPlaybackState()
-                }
-            }
-        }
-
-        @MainActor
-        func updateOverlays() {
-            guard let view = scnView, let mol = moleculeNode else { return }
-            let molecule = appState.molecule
-            let labelMode = appState.labelMode
-            let annotations = appState.customAnnotations
-            let focusedAtom = appState.focusedAtom
-
-            var newLabels: [ScreenLabelItem] = []
-            var newHBonds: [FocusedHBondItem] = []
-
-            // 1. Residue-level Focused H-Bonds (OxideMol / KotMol parity)
-            if let focused = focusedAtom {
-                let pairs = molecule.focusedHBondPairs(
-                    for: focused,
-                    filterWaters: appState.filterWaters
-                )
-                if appState.focusedHBondPairs != pairs {
-                    appState.focusedHBondPairs = pairs
-                }
-
-                for pair in pairs {
-                    let p1Local = SCNVector3(pair.atomA.x, pair.atomA.y, pair.atomA.z)
-                    let p2Local = SCNVector3(pair.atomB.x, pair.atomB.y, pair.atomB.z)
-                    let p1World = mol.convertPosition(p1Local, to: nil)
-                    let p2World = mol.convertPosition(p2Local, to: nil)
-                    let p1Screen = view.projectPoint(p1World)
-                    let p2Screen = view.projectPoint(p2World)
-
-                    if p1Screen.z > 0 && p1Screen.z < 1.0 && p2Screen.z > 0 && p2Screen.z < 1.0 {
-                        newHBonds.append(
-                            FocusedHBondItem(
-                                atomA: pair.atomA,
-                                atomB: pair.atomB,
-                                distance: pair.distance,
-                                screenX1: CGFloat(p1Screen.x),
-                                screenY1: CGFloat(p1Screen.y),
-                                screenX2: CGFloat(p2Screen.x),
-                                screenY2: CGFloat(p2Screen.y)
-                            )
-                        )
-                    }
-                }
-            }
-
-            // 2. Automatic 3D Residue / Ligand Labels
-            if labelMode != .none {
-                switch labelMode {
-                case .ligands:
-                    let ligandAtoms = molecule.atoms.filter { $0.isHetero && !$0.isWater }
-                    for atom in ligandAtoms {
-                        let local = SCNVector3(atom.x, atom.y, atom.z)
-                        let world = mol.convertPosition(local, to: nil)
-                        let screen = view.projectPoint(world)
-                        if screen.z > 0 && screen.z < 1.0 {
-                            newLabels.append(
-                                ScreenLabelItem(
-                                    serial: atom.serial,
-                                    text: "\(atom.resName) \(atom.name)",
-                                    subText: nil,
-                                    screenX: CGFloat(screen.x),
-                                    screenY: CGFloat(screen.y),
-                                    depth: screen.z,
-                                    color: SwiftMolTheme.cyan400,
-                                    isKeySite: false,
-                                    isCustom: false
-                                )
-                            )
-                        }
-                    }
-
-                case .allResidues, .every5, .keySites:
-                    let disulfideSeqs = Set(molecule.disulfideBonds.flatMap { [$0.cys1Seq, $0.cys2Seq] })
-                    let caAtoms = molecule.atoms.filter { $0.isAlphaCarbon }
-                    for ca in caAtoms {
-                        let shouldLabel: Bool
-                        let isKey: Bool
-                        switch labelMode {
-                        case .allResidues:
-                            shouldLabel = true
-                            isKey = ca.resName.caseInsensitiveCompare("CYS") == .orderedSame
-                        case .every5:
-                            shouldLabel = (ca.resSeq % 5 == 0 || ca.resSeq == 1)
-                            isKey = ca.resName.caseInsensitiveCompare("CYS") == .orderedSame
-                        case .keySites:
-                            shouldLabel = disulfideSeqs.contains(ca.resSeq)
-                            isKey = true
-                        case .ligands, .none:
-                            shouldLabel = false
-                            isKey = false
-                        }
-
-                        if shouldLabel {
-                            let local = SCNVector3(ca.x, ca.y, ca.z)
-                            let world = mol.convertPosition(local, to: nil)
-                            let screen = view.projectPoint(world)
-                            if screen.z > 0 && screen.z < 1.0 {
-                                newLabels.append(
-                                    ScreenLabelItem(
-                                        serial: ca.serial,
-                                        text: "\(ca.resName) \(ca.resSeq)",
-                                        subText: nil,
-                                        screenX: CGFloat(screen.x),
-                                        screenY: CGFloat(screen.y),
-                                        depth: screen.z,
-                                        color: isKey ? SwiftMolTheme.disulfideGold : SwiftMolTheme.cyan400,
-                                        isKeySite: isKey,
-                                        isCustom: false
-                                    )
-                                )
-                            }
-                        }
-                    }
-
-                case .none:
-                    break
-                }
-            }
-
-            // 3. Custom Pinned 3D Annotations
-            for anno in annotations {
-                if let target = molecule.atoms.first(where: { $0.resSeq == anno.resSeq && $0.isAlphaCarbon })
-                    ?? molecule.atoms.first(where: { $0.resSeq == anno.resSeq }) {
-                    let local = SCNVector3(target.x, target.y, target.z)
-                    let world = mol.convertPosition(local, to: nil)
-                    let screen = view.projectPoint(world)
-                    if screen.z > 0 && screen.z < 1.0 {
-                        newLabels.append(
-                            ScreenLabelItem(
-                                serial: target.serial,
-                                text: anno.text,
-                                subText: "\(target.resName) \(target.resSeq)",
-                                screenX: CGFloat(screen.x),
-                                screenY: CGFloat(screen.y),
-                                depth: screen.z,
-                                color: Color(hex: anno.colorHex),
-                                isKeySite: false,
-                                isCustom: true
-                            )
-                        )
-                    }
-                }
-            }
-
-            if self.appState.screenLabels != newLabels {
-                self.appState.screenLabels = newLabels
-            }
-            if self.appState.focusedHBonds != newHBonds {
-                self.appState.focusedHBonds = newHBonds
-            }
-        }
+        @objc private func doubleTap(_ gesture: UITapGestureRecognizer) { withAnimation(.easeInOut(duration: 0.2)) { appState.resetView() } }
     }
 }

@@ -6,7 +6,8 @@ import SwiftMolKit
 public struct FetchPdbSheet: View {
     @ObservedObject var appState: AppState
     @Environment(\.dismiss) private var dismiss
-    @State private var inputCode: String = ""
+    @State private var code = ""
+    @FocusState private var isTyping: Bool
 
     private let suggestions = [
         ("1CRN", "Crambin (Plant Seed)"),
@@ -15,106 +16,38 @@ public struct FetchPdbSheet: View {
         ("7KRR", "SARS-CoV-2 Spike (Prefusion)")
     ]
 
+    private var isLoading: Bool { appState.loading != nil }
+
     public var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 20) {
-                Text("Enter any 4-character identifier from the worldwide Protein Data Bank (wwPDB / RCSB) to stream the 3D atomic coordinate file directly into SwiftMol.")
-                    .font(.system(size: 13))
-                    .foregroundColor(SwiftMolTheme.slate400)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text("Enter any 4-character identifier from the worldwide Protein Data Bank (wwPDB / RCSB) to load its 3D structure into SwiftMol.")
+                        .font(.system(size: 13))
+                        .foregroundColor(SwiftMolTheme.slate400)
 
-                HStack(spacing: 12) {
-                    TextField("e.g. 1UBQ", text: $inputCode)
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                        .font(SwiftMolTheme.monoFont(size: 18, weight: .bold))
-                        .foregroundColor(.white)
-                        .padding(12)
-                        .background(SwiftMolTheme.slate800)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .stroke(SwiftMolTheme.cyan400.opacity(0.6), lineWidth: 1)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .onChange(of: inputCode) { newValue in
-                            let clean = newValue.uppercased().filter { $0.isLetter || $0.isNumber }
-                            if clean.count > 4 {
-                                inputCode = String(clean.prefix(4))
-                            } else if clean != newValue {
-                                inputCode = clean
-                            }
+                    VStack(alignment: .leading, spacing: 10) {
+                        input
+                        if let loading = appState.loading {
+                            Text(loading)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundColor(SwiftMolTheme.slate300)
+                        } else if let message = appState.message, message.isProblem {
+                            Text(message.text)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundColor(SwiftMolTheme.rose500)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-
-                    Button(action: {
-                        Task {
-                            await appState.fetchFromRcsb(pdbId: inputCode)
-                            if appState.statusMessage?.hasPrefix("Fetched") == true {
-                                dismiss()
-                            }
-                        }
-                    }) {
-                        let isValid = inputCode.trimmingCharacters(in: .whitespaces).count == 4 && !appState.isLoading
-                        Group {
-                            if appState.isLoading {
-                                ProgressView()
-                                    .tint(SwiftMolTheme.slate950)
-                            } else {
-                                Text("Fetch")
-                                    .font(.system(size: 15, weight: .bold))
-                                    .foregroundColor(SwiftMolTheme.slate950)
-                            }
-                        }
-                        .frame(width: 92, height: 48)
-                        .background(isValid ? SwiftMolTheme.cyan500 : SwiftMolTheme.slate700)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
                     }
-                    .disabled(inputCode.trimmingCharacters(in: .whitespaces).count != 4 || appState.isLoading)
-                }
 
-                VStack(alignment: .leading, spacing: 10) {
-                    SwiftMolTheme.sectionHeader("POPULAR STRUCTURES")
-
-                    ForEach(suggestions, id: \.0) { item in
-                        Button(action: {
-                            inputCode = item.0
-                        }) {
-                            HStack {
-                                Text(item.0)
-                                    .font(SwiftMolTheme.monoFont(size: 14, weight: .bold))
-                                    .foregroundColor(SwiftMolTheme.cyan400)
-
-                                Text("•  \(item.1)")
-                                    .font(.system(size: 13))
-                                    .foregroundColor(SwiftMolTheme.slate100)
-
-                                Spacer()
-
-                                Image(systemName: "arrow.up.left")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(SwiftMolTheme.slate400)
-                            }
-                            .padding(.vertical, 10)
-                            .padding(.horizontal, 12)
-                            .background(SwiftMolTheme.slate800)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .stroke(SwiftMolTheme.slate700, lineWidth: 1)
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                        }
-                        .buttonStyle(.plain)
+                    VStack(alignment: .leading, spacing: 10) {
+                        SwiftMolTheme.sectionHeader("POPULAR STRUCTURES")
+                        ForEach(suggestions, id: \.0) { id, name in suggestion(id, name) }
                     }
                 }
-
-                if let status = appState.statusMessage {
-                    Text(status)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(status.lowercased().contains("fail") ? SwiftMolTheme.rose500 : SwiftMolTheme.emerald500)
-                        .padding(.top, 4)
-                }
-
-                Spacer()
+                .padding(20)
             }
-            .padding(20)
+            .scrollDismissesKeyboard(.interactively)
             .background(SwiftMolTheme.slate900.ignoresSafeArea())
             .navigationTitle("Fetch from RCSB wwPDB")
             .navigationBarTitleDisplayMode(.inline)
@@ -122,11 +55,82 @@ public struct FetchPdbSheet: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .foregroundColor(SwiftMolTheme.slate400)
+                    Button("Cancel") {
+                        appState.cancelLoading()
+                        appState.dismissMessage()
+                        dismiss()
+                    }
+                    .foregroundColor(SwiftMolTheme.slate300)
                 }
             }
+            .onAppear { appState.dismissMessage() } // It belongs to something earlier.
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var input: some View {
+        HStack(spacing: 12) {
+            TextField("e.g. 1UBQ", text: $code)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .submitLabel(.go)
+                .focused($isTyping)
+                .onSubmit(fetch)
+                .font(SwiftMolTheme.monoFont(size: 18, weight: .bold))
+                .foregroundColor(.white)
+                .padding(12)
+                .framed(SwiftMolTheme.slate800, border: SwiftMolTheme.cyan400.opacity(0.6), radius: 10)
+                .accessibilityLabel("PDB ID")
+                .onChange(of: code) { typed in
+                    let clean = String(typed.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(4))
+                    if clean != typed { code = clean }
+                }
+
+            Button(action: fetch) {
+                Group {
+                    if isLoading {
+                        ProgressView().tint(SwiftMolTheme.slate300)
+                    } else {
+                        Text("Fetch")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(RcsbClient.isId(code) ? SwiftMolTheme.slate950 : SwiftMolTheme.slate400)
+                    }
+                }
+                .frame(width: 92, height: 48)
+                .background(RcsbClient.isId(code) && !isLoading ? SwiftMolTheme.cyan500 : SwiftMolTheme.slate700)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Fetch")
+            .disabled(!RcsbClient.isId(code) || isLoading)
+        }
+    }
+
+    private func suggestion(_ id: String, _ name: String) -> some View {
+        Button { code = id } label: {
+            HStack {
+                Text(id)
+                    .font(SwiftMolTheme.monoFont(size: 14, weight: .bold))
+                    .foregroundColor(SwiftMolTheme.cyan400)
+                Text("•  \(name)")
+                    .font(.system(size: 13))
+                    .foregroundColor(SwiftMolTheme.slate100)
+                Spacer()
+                Image(systemName: "arrow.up.left")
+                    .font(.system(size: 12))
+                    .foregroundColor(SwiftMolTheme.slate400)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .framed(SwiftMolTheme.slate800)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func fetch() {
+        guard RcsbClient.isId(code), !isLoading else { return }
+        isTyping = false
+        appState.fetch(code)
     }
 }

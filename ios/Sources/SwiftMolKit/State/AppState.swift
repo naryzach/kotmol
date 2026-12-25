@@ -147,10 +147,17 @@ public final class AppState: ObservableObject {
 
     // MARK: - Pins and labels
 
+    /// One tap is enough to mark the residue of an atom.
+    public func quickPin(_ atom: Atom) {
+        pin(atom, text: "\(atom.residueLabel) site")
+        message = Message(text: "Pinned \(atom.residueLabel)", isProblem: false)
+    }
+
     /// Pins a text to the residue of an atom.
     public func pin(_ atom: Atom, text: String, colorHex: Int = 0x38BDF8) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        let isThere = notes.pins.contains { $0.chainId == atom.chainId && $0.resSeq == atom.resSeq && $0.insCode == atom.insCode && $0.text == text }
+        guard !text.isEmpty, !isThere else { return }
         notes.pins.append(CustomAnnotation(
             chainId: atom.chainId, resSeq: atom.resSeq, insCode: atom.insCode, resName: atom.resName, text: text, colorHex: colorHex
         ))
