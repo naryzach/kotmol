@@ -90,9 +90,8 @@ struct MolecularView: UIViewRepresentable {
             pane.backgroundColor = .black
             pane.isAccessibilityElement = true
             pane.onNewSize = { [weak self] in
-                guard let self else { return }
-                if let free = self.motion.free, self.sizeOfFree != .zero { self.motion.setFree(free, smoothly: false) }
-                self.wake()
+                self?.motion.skipToFree()
+                self?.wake()
             }
 
             let pan = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))

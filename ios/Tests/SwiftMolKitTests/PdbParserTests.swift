@@ -127,6 +127,15 @@ final class PdbParserTests: XCTestCase {
         XCTAssertEqual(mol.totalBonds, 0)
     }
 
+    func testMetalsAreBondedToNitrogenButNotToCarbon() throws {
+        let mol = try Pdb.parse(
+            Pdb.atom(1, "ZN", "ZN", 1, 0, 0, 0, "ZN", isHetero: true), Pdb.atom(2, "NE2", "HIS", 2, 2.1, 0, 0, "N"), Pdb.atom(3, "CD1", "ILE", 3, 0, 2.1, 0, "C")
+        )
+        XCTAssertEqual(mol.bonds, [Bond(atom1Index: 0, atom2Index: 1)])
+        let zinc = Pdb.crambin.atoms.firstIndex { $0.resName == "ZN" }!
+        XCTAssertFalse(Pdb.crambin.bonds.contains { $0.atom1Index == zinc || $0.atom2Index == zinc })
+    }
+
     func testLargeStructuresGetAllTheirBondsAndQuickly() throws {
         let text = Pdb.protein(2500)
         let start = Date()

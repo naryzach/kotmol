@@ -277,7 +277,8 @@ private struct PdbFile {
             }
         }
 
-        // Ions have no bonds, and a water molecule only has those of its own.
+        // Ions have no bonds, metals only have those with carbon that are listed, and a water molecule only has those of its own.
+        func isOrganic(_ a: Atom) -> Bool { a.element == .carbon || a.element.isHydrogen }
         let grid = AtomGrid(atoms, reach: 3.6) { !$0.element.isIon }
         for i in atoms.indices where !atoms[i].element.isIon {
             let a = atoms[i]
@@ -286,6 +287,7 @@ private struct PdbFile {
                 let b = atoms[j]
                 guard distance <= a.element.covRadius + b.element.covRadius + 0.45, !(a.element.isHydrogen && b.element.isHydrogen) else { return }
                 if (a.isWater || b.isWater) && !a.isSameResidue(as: b) { return }
+                if (a.element.isMetal && isOrganic(b)) || (b.element.isMetal && isOrganic(a)) { return }
                 add(i, j)
             }
         }

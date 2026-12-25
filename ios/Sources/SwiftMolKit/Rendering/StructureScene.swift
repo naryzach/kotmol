@@ -76,7 +76,7 @@ public final class StructureScene {
         material.lightingModel = .blinn
         material.diffuse.contents = CGColor(gray: 1, alpha: 1)
         material.specular.contents = CGColor(gray: 0.35, alpha: 1)
-        material.shininess = 25
+        material.shininess = 0.2 // of 128
         geometry.materials = [material]
         return geometry
     }

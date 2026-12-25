@@ -20,6 +20,14 @@ public struct Element: Equatable, Hashable, Sendable {
         }
     }
 
+    /// Metals have bonds with nitrogen, oxygen or sulfur, but hardly ever with carbon.
+    public var isMetal: Bool {
+        switch atomicNumber {
+        case 13, 21...31, 39...50, 57...83: return true
+        default: return isIon
+        }
+    }
+
     public static let hydrogen = Element(symbol: "H", name: "Hydrogen", atomicNumber: 1, colorHex: 0xFFFFFF, vdwRadius: 1.20, covRadius: 0.31, mass: 1.008)
     public static let carbon = Element(symbol: "C", name: "Carbon", atomicNumber: 6, colorHex: 0x475569, vdwRadius: 1.70, covRadius: 0.76, mass: 12.011)
     public static let nitrogen = Element(symbol: "N", name: "Nitrogen", atomicNumber: 7, colorHex: 0x3B82F6, vdwRadius: 1.55, covRadius: 0.71, mass: 14.007)

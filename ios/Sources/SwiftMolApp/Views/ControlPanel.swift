@@ -19,9 +19,11 @@ struct ControlPanel: View {
                 }
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
-                        SwiftMolTheme.sectionHeader("COLOR & STRUCTURE")
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
+                        ViewThatFits(in: .horizontal) {
+                            SwiftMolTheme.sectionHeader("COLOR & STRUCTURE")
+                            SwiftMolTheme.sectionHeader("COLOR")
+                        }
+                        .lineLimit(1)
                         Spacer(minLength: 0)
                         hideChip("Side chains", $appState.settings.filterSideChains)
                         hideChip("Waters", $appState.settings.filterWaters)

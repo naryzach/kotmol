@@ -52,6 +52,7 @@ public struct MainContentView: View {
         }
         .ignoresSafeArea(.keyboard)
         .background(Color(hex: appState.settings.backgroundTheme.colorHex).ignoresSafeArea())
+        .preferredColorScheme(appState.settings.backgroundTheme.isDark ? .dark : .light) // So that the clock can be read.
         .animation(.easeInOut(duration: 0.2), value: appState.settings.focusedIndex)
         .animation(.easeInOut(duration: 0.2), value: appState.message)
         .task(id: appState.message) { await dismissLater(appState.message) }

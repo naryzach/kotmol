@@ -30,9 +30,15 @@ final class ScreensTest: XCTestCase {
             let frame = button.frame, screen = app.frame
             if frame.minX >= screen.minX && frame.maxX <= screen.maxX { break }
             let row = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: screen.midX, dy: frame.midY))
-            row.press(forDuration: 0.05, thenDragTo: row.withOffset(CGVector(dx: frame.minX < screen.minX ? 150 : -150, dy: 0)))
+            let way = CGVector(dx: frame.minX < screen.minX ? 150 : -150, dy: 0)
+            row.press(forDuration: 0.05, thenDragTo: row.withOffset(way), withVelocity: .slow, thenHoldForDuration: 0.2) // It must not roll on.
         }
         button.tap()
+    }
+
+    private func choose(_ name: String, line: UInt = #line) {
+        tap(name, line: line)
+        XCTAssertTrue(app.buttons[name].firstMatch.isSelected, "\(name) is not chosen", line: line)
     }
 
     private func tapAt(_ x: Double, _ y: Double) { app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap() }
@@ -54,14 +60,14 @@ final class ScreensTest: XCTestCase {
         tap("Quick Actions & Tools")
         picture("04-menu")
         tap("Annotations & 3D Labels")
-        tap("All Residues")
+        choose("All Residues")
         picture("05-annotations")
         tap("Done")
         picture("06-labels")
-        tap("Ribbon (Cartoon)")
-        tap("Secondary Structure")
+        choose("Ribbon (Cartoon)")
+        choose("Secondary Structure")
         menu("Annotations & 3D Labels")
-        tap("Key Sites (S-S)")
+        choose("Key Sites (S-S)")
         tap("Done")
         picture("07-ribbon")
         tapAt(0.5, 0.36)
@@ -72,7 +78,8 @@ final class ScreensTest: XCTestCase {
 
         XCUIDevice.shared.orientation = .landscapeLeft
         picture("09-landscape", after: 2)
-        tapAt(0.65, 0.5)
+        tapAt(0.66, 0.5)
+        XCTAssertTrue(app.buttons["Exit Focus"].waitForExistence(timeout: 3))
         picture("10-landscape-focus", after: 2)
         tap("Quick Actions & Tools")
         picture("11-landscape-menu")
@@ -82,15 +89,15 @@ final class ScreensTest: XCTestCase {
         tap("More Display & Curation Settings")
         picture("20-more")
         app.switches["Global Polar Contacts (H-Bonds), Hydrogen bonds of the backbone and the side chains"].firstMatch.tap()
-        tap("Publication Light")
+        choose("Publication Light")
         tap("More Display & Curation Settings")
-        tap("Wireframe")
+        choose("Wireframe")
         picture("21-contacts-light")
-        tap("Backbone Trace")
-        tap("Rainbow (N→C)")
+        choose("Backbone Trace")
+        choose("Rainbow (N→C)")
         picture("22-backbone")
-        tap("Spacefill (vdW)")
-        tap("Element (CPK)")
+        choose("Spacefill (vdW)")
+        choose("Element (CPK)")
         tap("Waters")
         picture("23-spacefill")
 
@@ -116,7 +123,7 @@ final class ScreensTest: XCTestCase {
         app.swipeUp(velocity: .fast)
         picture("32-inspector-end")
         tap("Done")
-        tap("Ribbon (Cartoon)")
+        choose("Ribbon (Cartoon)")
         menu("Sample Molecules")
         picture("33-samples")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Caffeine'")).firstMatch.tap()

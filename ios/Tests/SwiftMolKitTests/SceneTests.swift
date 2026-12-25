@@ -80,6 +80,25 @@ final class SceneTests: XCTestCase {
         XCTAssertEqual(motion.camera, Camera())
     }
 
+    func testTheStructureMovesToWhereThePanelsLeaveItRoom() {
+        let first = Box(left: 0, top: 50, right: 390, bottom: 500), second = Box(left: 330, top: 0, right: 780, bottom: 390)
+        var motion = CameraMotion()
+        XCTAssertNil(motion.free)
+        motion.setFree(first)
+        XCTAssertEqual(motion.free, first)
+        motion.setFree(second)
+        XCTAssertEqual(motion.free, first)
+        XCTAssertTrue(motion.isMoving)
+        motion.step(0.05)
+        XCTAssertGreaterThan(motion.free!.left, 0)
+        motion.skipToFree()
+        XCTAssertEqual(motion.free, second)
+        XCTAssertFalse(motion.isMoving)
+        motion.setFree(first)
+        for _ in 0..<600 where motion.isMoving { motion.step(1 / 60) }
+        XCTAssertEqual(motion.free, first)
+    }
+
     func testTheWayBackIsTheShortOne() {
         let there = camera { $0.rotY = 350 }.towards(camera { $0.rotY = 10 }, 0.5)
         XCTAssertEqual(there.rotY, 360, accuracy: 0.01)

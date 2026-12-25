@@ -203,6 +203,9 @@ public struct CameraMotion: Sendable {
         if free == nil || !smoothly { free = box }
     }
 
+    /// For a screen that was turned: everything is somewhere else now, so nothing has to move there.
+    public mutating func skipToFree() { free = freeGoal }
+
     public mutating func focus(on atom: Atom, extent: Float) {
         if overview == nil { overview = goal ?? camera }
         goal = camera.focused(on: atom, extent: extent)
