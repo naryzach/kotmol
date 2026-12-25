@@ -85,8 +85,7 @@ struct MolecularView: UIViewRepresentable {
             self.port = port
             super.init()
 
-            pane.scene = structure.scene
-            pane.pointOfView = structure.eye
+            structure.attach(to: pane)
             pane.antialiasingMode = .multisampling4X
             pane.backgroundColor = .black
             pane.isAccessibilityElement = true

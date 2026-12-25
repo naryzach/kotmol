@@ -3,8 +3,8 @@ import SceneKit
 
 /// Puts a drawing on the screen. The eye stays where it is, and the structure is moved in front of it.
 public final class StructureScene {
-    public let scene = SCNScene()
-    public let eye = SCNNode()
+    private let scene = SCNScene()
+    private let eye = SCNNode()
     private let structure = SCNNode()
 
     public init() {
@@ -24,6 +24,14 @@ public final class StructureScene {
         light(.ambient, 380)
         light(.directional, 820, SIMD3(0.45, -0.6, -1))
         light(.directional, 180, SIMD3(-0.8, 0.5, -0.4))
+    }
+
+    /// Lets a view or a renderer draw this.
+    public func attach(to renderer: SCNSceneRenderer) {
+        renderer.scene = scene
+        renderer.pointOfView = eye
+        // SceneKit would otherwise take what is behind for what is in front, because the projection is not one of its own.
+        renderer.usesReverseZ = false
     }
 
     public func show(_ geometry: SCNGeometry?, on background: BackgroundTheme) {

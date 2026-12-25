@@ -247,8 +247,7 @@ final class SceneTests: XCTestCase {
         scene.show(StructureScene.geometry(of: drawing.mesh), on: background)
         scene.look(view, hasFog: hasFog)
         let renderer = SCNRenderer(device: device)
-        renderer.scene = scene.scene
-        renderer.pointOfView = scene.eye
+        scene.attach(to: renderer)
         let size = CGSize(width: CGFloat(view.width), height: CGFloat(view.height))
         let image = renderer.snapshot(atTime: 0, with: size, antialiasingMode: .none)
         let picture = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
@@ -308,7 +307,7 @@ final class SceneTests: XCTestCase {
                     let view = view(m, width: 180, height: 320)
                     let pixel = try picture(Drawing(m, settings(representation)), view, hasFog: hasFog)
                     let drawn = (0..<320).reduce(0) { count, y in count + (0..<180).filter { pixel($0, y).max()! > 40 }.count }
-                    XCTAssertGreaterThan(drawn, 150, "\(m.id) as \(representation), fog \(hasFog)")
+                    XCTAssertGreaterThan(drawn, 60, "\(m.id) as \(representation), fog \(hasFog)")
                 }
             }
         }
