@@ -20,7 +20,7 @@ public struct RenderSettings: Equatable, Sendable {
 /// Everything that is to be drawn, and what of it can be tapped.
 public struct Drawing: Sendable {
     public let molecule: Molecule
-    public let mesh: Mesh
+    public private(set) var mesh: Mesh
     /// For every atom the radius that it is drawn with, or -1 when it cannot be seen.
     private let shown: [Float]
 
@@ -145,6 +145,9 @@ public struct Drawing: Sendable {
         self.mesh = mesh
         self.shown = shown
     }
+
+    /// The triangles take up a lot of memory. Once the graphics chip has them, they are not needed here any more.
+    public mutating func dropMesh() { mesh = Mesh() }
 
     public func isShown(_ atom: Int) -> Bool { shown[atom] >= 0 }
 

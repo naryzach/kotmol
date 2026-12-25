@@ -216,5 +216,14 @@ final class PdbParserTests: XCTestCase {
         let broken = try file("broken.pdb.gz", plain.prefix(60))
         XCTAssertNotEqual(problem { try StructureFile.read(broken) }, "none")
         XCTAssertTrue(problem { try StructureFile.read(folder.appendingPathComponent("gone.pdb")) }.contains("could not be read"))
+
+        // Not a structure at all, but a long film
+        let film = try file("film.mov", Data())
+        let handle = try FileHandle(forWritingTo: film)
+        try handle.truncate(atOffset: 3_000_000_000)
+        try handle.close()
+        XCTAssertTrue(problem { try StructureFile.read(film) }.contains("too large"))
+        let bomb = try file("bomb.pdb.gz", plain.dropLast(4) + Data([0, 0, 0, 0xF0]))
+        XCTAssertTrue(problem { try StructureFile.read(bomb) }.contains("too large"))
     }
 }

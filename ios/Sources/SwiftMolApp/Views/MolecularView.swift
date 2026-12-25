@@ -46,8 +46,10 @@ struct MolecularView: UIViewRepresentable {
         let geometry: SCNGeometry?
 
         init(_ molecule: Molecule, _ settings: RenderSettings) {
-            drawing = Drawing(molecule, settings)
+            var drawing = Drawing(molecule, settings)
             geometry = StructureScene.geometry(of: drawing.mesh)
+            drawing.dropMesh()
+            self.drawing = drawing
         }
     }
 
