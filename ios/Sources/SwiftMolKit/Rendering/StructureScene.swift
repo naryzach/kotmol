@@ -8,7 +8,10 @@ public final class StructureScene {
     private let structure = SCNNode()
 
     public init() {
-        eye.camera = SCNCamera()
+        let camera = SCNCamera()
+        camera.fieldOfView = CGFloat(Projection.angle)
+        camera.projectionDirection = .vertical
+        eye.camera = camera
         scene.rootNode.addChildNode(eye)
         scene.rootNode.addChildNode(structure)
 
@@ -30,8 +33,6 @@ public final class StructureScene {
     public func attach(to renderer: SCNSceneRenderer) {
         renderer.scene = scene
         renderer.pointOfView = eye
-        // SceneKit would otherwise take what is behind for what is in front, because the projection is not one of its own.
-        renderer.usesReverseZ = false
     }
 
     public func show(_ geometry: SCNGeometry?, on background: BackgroundTheme) {
@@ -47,8 +48,9 @@ public final class StructureScene {
     public func look(_ view: Projection, hasFog: Bool) {
         SCNTransaction.begin()
         SCNTransaction.disableActions = true
-        structure.simdTransform = view.modelView
-        eye.camera?.projectionTransform = SCNMatrix4(view.perspective)
+        structure.simdTransform = view.slantedModelView
+        eye.camera?.zNear = Double(view.near)
+        eye.camera?.zFar = Double(view.far)
         scene.fogStartDistance = hasFog ? CGFloat(view.fogNear) : 0
         scene.fogEndDistance = hasFog ? CGFloat(view.fogFar) : 0
         SCNTransaction.commit()

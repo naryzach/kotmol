@@ -105,8 +105,9 @@ public struct Projection: Sendable {
     /// Turns the structure and moves it in front of the eye, which looks along -z.
     let modelView: simd_float4x4
 
-    /// The view is 45 degrees high.
-    private static let halfAngle: Float = tan(.pi / 8)
+    /// How high the view is, in degrees.
+    static let angle: Float = 45
+    private static let halfAngle: Float = tan(angle * .pi / 360)
 
     public init(camera: Camera, extent: Float, width: Float, height: Float, free: Box? = nil) {
         self.camera = camera
@@ -144,14 +145,13 @@ public struct Projection: Sendable {
     var fogNear: Float { max(1, distance - extent * camera.zoom * 0.7) }
     var fogFar: Float { max(fogNear + 5, distance + extent * camera.zoom * 1.6) }
 
-    /// In the order of OpenGL, which is what SceneKit expects.
-    var perspective: simd_float4x4 {
-        simd_float4x4(columns: (
-            SIMD4(focal * 2 / width, 0, 0, 0),
-            SIMD4(0, focal * 2 / height, 0, 0),
-            SIMD4(1 - centerX * 2 / width, centerY * 2 / height - 1, (far + near) / (near - far), -1),
-            SIMD4(0, 0, 2 * far * near / (near - far), 0)
-        ))
+    /// Like `modelView`, for a camera that always has the target in the middle of the screen. The structure is slanted a little instead,
+    /// so that the picture is the same. SceneKit takes what is behind for what is in front when it is given a projection matrix.
+    var slantedModelView: simd_float4x4 {
+        var slant = simd_float4x4(1)
+        slant.columns.2.x = (width / 2 - centerX) / focal
+        slant.columns.2.y = (centerY - height / 2) / focal
+        return slant * modelView
     }
 
     /// Nil when the place is behind the eye.
