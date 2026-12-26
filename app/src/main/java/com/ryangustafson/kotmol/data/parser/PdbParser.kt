@@ -1,286 +1,269 @@
 package com.ryangustafson.kotmol.data.parser
 
 import com.ryangustafson.kotmol.data.model.Atom
+import com.ryangustafson.kotmol.data.model.AtomGrid
 import com.ryangustafson.kotmol.data.model.Bond
 import com.ryangustafson.kotmol.data.model.Chain
+import com.ryangustafson.kotmol.data.model.Contacts
 import com.ryangustafson.kotmol.data.model.Element
 import com.ryangustafson.kotmol.data.model.Molecule
+import com.ryangustafson.kotmol.data.model.Residue
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
+/** The file cannot be shown. The message says why, in words for the person who opened it. */
+class UnreadableStructure(message: String) : Exception(message)
+
+/**
+ * Reads files in the PDB format, where every value has its fixed columns.
+ *
+ * Of a file with many models only the first one is read, and of an atom with several possible places only the most likely one.
+ */
 object PdbParser {
+    const val MAX_ATOMS = 250_000
 
-    private data class SecStructRange(val chain: String, val start: Int, val end: Int)
+    /** No file starts with more remarks than this. */
+    private const val MAX_LINES_BEFORE_ATOMS = 200_000
 
-    fun parse(content: String, defaultId: String = "Structure"): Molecule {
-        val atoms = mutableListOf<Atom>()
-        val explicitBonds = mutableListOf<Pair<Int, Int>>()
-        val helices = mutableListOf<SecStructRange>()
-        val sheets = mutableListOf<SecStructRange>()
-        var title = defaultId
-        val chainResidueSet = mutableMapOf<String, MutableSet<Int>>()
-        val serialToIndex = mutableMapOf<Int, Int>()
+    private val STANDARD_RESIDUES = setOf(
+        "ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY", "HIS", "ILE", "LEU", "LYS", "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL",
+        "A", "C", "G", "U", "DA", "DC", "DG", "DT"
+    )
 
-        content.lineSequence().forEach { line ->
-            if (line.startsWith("TITLE")) {
-                val t = line.substring(10).trim()
-                if (title == defaultId || title.isEmpty()) {
-                    title = t
-                } else if (title.length < 100) {
-                    title += " $t"
+    fun parse(content: String, defaultId: String = "Structure"): Molecule = parse(content.lineSequence(), defaultId)
+
+    fun parse(lines: Sequence<String>, defaultId: String): Molecule = File(defaultId).apply { read(lines) }.build()
+
+    private class Range(val chain: String, val start: Int, val end: Int)
+
+    private class File(private val id: String) {
+        private val atoms = ArrayList<Atom>()
+        private val places = StringBuilder() // for every atom the letter of its alternate place, or a space
+        private val connections = ArrayList<IntArray>()
+        private val helices = ArrayList<Range>()
+        private val sheets = ArrayList<Range>()
+        private val title = StringBuilder()
+        private var models = 0
+        private var isOtherModel = false
+        private var isCif = false
+
+        fun read(lines: Sequence<String>) {
+            var count = 0
+            for (line in lines) {
+                if (++count > MAX_LINES_BEFORE_ATOMS && atoms.isEmpty()) break
+                when {
+                    line.startsWith("ATOM  ") || line.startsWith("HETATM") -> if (!isOtherModel) readAtom(line)
+                    line.startsWith("MODEL ") -> {
+                        models++
+                        isOtherModel = atoms.isNotEmpty()
+                    }
+                    line.startsWith("CONECT") -> connections += readConnection(line)
+                    line.startsWith("TITLE") -> if (title.length < 200) title.append(' ').append(line.drop(10).trim())
+                    line.startsWith("HELIX ") -> readRange(line, 19, 21)?.let { helices += it }
+                    line.startsWith("SHEET ") -> readRange(line, 21, 22)?.let { sheets += it }
+                    line.startsWith("_atom_site.") -> isCif = true
                 }
-            } else if (line.startsWith("HELIX ")) {
-                try {
-                    // HELIX rec: chain 19/20, start 22..25, end 34..37
-                    val chain = if (line.length >= 20) line.substring(19, 20).trim() else "A"
-                    val startSeq = if (line.length >= 25) line.substring(21, 25).trim().toIntOrNull() ?: 0 else 0
-                    val endSeq = if (line.length >= 37) line.substring(33, 37).trim().toIntOrNull() ?: 0 else 0
-                    if (startSeq > 0 && endSeq >= startSeq) {
-                        helices.add(SecStructRange(chain.ifEmpty { "A" }, startSeq, endSeq))
-                    }
-                } catch (_: Exception) {}
-            } else if (line.startsWith("SHEET ")) {
-                try {
-                    // SHEET rec: chain 22, start 23..26, end 34..37
-                    val chain = if (line.length >= 22) line.substring(21, 22).trim() else "A"
-                    val startSeq = if (line.length >= 26) line.substring(22, 26).trim().toIntOrNull() ?: 0 else 0
-                    val endSeq = if (line.length >= 37) line.substring(33, 37).trim().toIntOrNull() ?: 0 else 0
-                    if (startSeq > 0 && endSeq >= startSeq) {
-                        sheets.add(SecStructRange(chain.ifEmpty { "A" }, startSeq, endSeq))
-                    }
-                } catch (_: Exception) {}
-            } else if (line.startsWith("ATOM  ") || line.startsWith("HETATM")) {
-                val isHetero = line.startsWith("HETATM")
-                try {
-                    val serial = line.substring(6, min(11, line.length)).trim().toIntOrNull() ?: (atoms.size + 1)
-                    val name = if (line.length >= 16) line.substring(12, 16).trim() else ""
-                    val resName = if (line.length >= 20) line.substring(17, 20).trim() else ""
-                    val chainId = if (line.length >= 22) line.substring(21, 22).trim().ifEmpty { "A" } else "A"
-                    val resSeq = if (line.length >= 26) line.substring(22, 26).trim().toIntOrNull() ?: 1 else 1
+                if (isCif) break
+            }
+        }
 
-                    val x = if (line.length >= 38) line.substring(30, 38).trim().toFloatOrNull() ?: 0f else 0f
-                    val y = if (line.length >= 46) line.substring(38, 46).trim().toFloatOrNull() ?: 0f else 0f
-                    val z = if (line.length >= 54) line.substring(46, 54).trim().toFloatOrNull() ?: 0f else 0f
+        private fun String.columns(from: Int, to: Int) = if (length <= from) "" else substring(from, min(to, length)).trim()
 
-                    val occ = if (line.length >= 60) line.substring(54, 60).trim().toFloatOrNull() ?: 1.0f else 1.0f
-                    val bFactor = if (line.length >= 66) line.substring(60, 66).trim().toFloatOrNull() ?: 0.0f else 0.0f
+        private fun String.number(from: Int, to: Int) = columns(from, to).toFloatOrNull()?.takeIf { it.isFinite() }
 
-                    val sym = if (line.length >= 78) {
-                        line.substring(76, 78).trim()
-                    } else ""
+        /** Numbers that have become too long for their columns go on with letters: after 9999 comes A000. */
+        private fun String.count(from: Int, to: Int): Int? {
+            val text = columns(from, to)
+            text.toIntOrNull()?.let { return it }
+            if (text.length != to - from || !text[0].isLetter()) return null
+            val value = text.toLongOrNull(36) ?: return null
+            var first = 10L
+            var decimal = 10L
+            repeat(text.length - 1) {
+                first *= 36
+                decimal *= 10
+            }
+            return (value - first + decimal).takeIf { it in 0..Int.MAX_VALUE }?.toInt()
+        }
 
-                    val elementSym = if (sym.isNotEmpty()) {
-                        sym
-                    } else {
-                        extractElementFromAtomName(name)
-                    }
+        private fun readRange(line: String, chainAt: Int, startAt: Int): Range? {
+            val start = line.count(startAt, startAt + 4) ?: return null
+            val end = line.count(33, 37) ?: return null
+            return Range(line.columns(chainAt, chainAt + 1).ifEmpty { "A" }, start, end)
+        }
 
-                    val inHelix = helices.any { it.chain == chainId && resSeq in it.start..it.end }
-                    val inSheet = sheets.any { it.chain == chainId && resSeq in it.start..it.end }
+        private fun readConnection(line: String): IntArray {
+            val inColumns = (6 until line.trimEnd().length step 5).map { line.columns(it, it + 5) }.filter { it.isNotEmpty() }
+            val parts = if (inColumns.all { it.toIntOrNull() != null }) inColumns else line.drop(6).trim().split(' ')
+            return parts.mapNotNull { it.toIntOrNull() }.toIntArray()
+        }
 
-                    val element = Element.fromSymbol(elementSym)
-                    val atom = Atom(
-                        serial = serial,
-                        name = name,
-                        element = element,
-                        resName = resName,
-                        chainId = chainId,
-                        resSeq = resSeq,
-                        x = x,
-                        y = y,
-                        z = z,
-                        occupancy = occ,
-                        tempFactor = bFactor,
-                        isHetero = isHetero,
-                        isHelix = inHelix,
-                        isSheet = inSheet
+        private fun readAtom(line: String) {
+            // An atom without a place cannot be drawn.
+            val x = line.number(30, 38) ?: return
+            val y = line.number(38, 46) ?: return
+            val z = line.number(46, 54) ?: return
+            if (atoms.size == MAX_ATOMS) throw UnreadableStructure("This structure has more than $MAX_ATOMS atoms. That is too much for this app.")
+
+            val isHetero = line.startsWith("HETATM")
+            val residue = line.columns(17, 21).uppercase()
+            atoms += Atom(
+                serial = line.count(6, 11) ?: -1,
+                name = line.columns(12, 16),
+                element = Element.ofSymbol(line.columns(76, 78)) ?: elementOf(line, residue, isHetero),
+                resName = residue,
+                chainId = line.columns(21, 22).ifEmpty { "A" },
+                resSeq = line.count(22, 26) ?: 1,
+                insCode = line.columns(26, 27),
+                x = x, y = y, z = z,
+                occupancy = line.number(54, 60) ?: 1f,
+                tempFactor = line.number(60, 66) ?: 0f,
+                isHetero = isHetero
+            )
+            places.append(line[16])
+        }
+
+        /** The element from the name of the atom: " CA " is a carbon atom, "CA  " is calcium. */
+        private fun elementOf(line: String, residue: String, isHetero: Boolean): Element {
+            val columns = line.substring(12, 16)
+            val name = columns.trim()
+            if (name.equals(residue, ignoreCase = true)) Element.ofSymbol(name)?.let { return it }
+            val isLong = columns[0].isLetter() && !(name.length == 4 && name[0] == 'H')
+            if (isLong && isHetero && residue !in STANDARD_RESIDUES) Element.ofSymbol(columns.take(2))?.let { return it }
+            return name.firstOrNull { it.isLetter() }?.let { Element.ofSymbol(it.toString()) } ?: Element.UNKNOWN
+        }
+
+        fun build(): Molecule {
+            if (isCif) throw UnreadableStructure("This is an mmCIF file. KotMol can only read files in the PDB format.")
+            if (atoms.isEmpty()) throw UnreadableStructure("There are no atoms in this file. KotMol reads files in the PDB format.")
+
+            val kept = mostLikelyPlaces()
+            val runs = residues(kept)
+            val segments = segments(kept, runs)
+            val inChain = BooleanArray(runs.size).also { is_ -> segments.forEach { s -> s.forEach { is_[it] = true } } }
+            val residues = runs.mapIndexed { i, r -> if (kept[r.first].isHetero && !inChain[i]) r.copy(trace = -1) else r }
+
+            val cx = kept.sumOf { it.x.toDouble() } / kept.size
+            val cy = kept.sumOf { it.y.toDouble() } / kept.size
+            val cz = kept.sumOf { it.z.toDouble() } / kept.size
+            val placed = ArrayList<Atom>(kept.size)
+            residues.forEachIndexed { i, r ->
+                val first = kept[r.first]
+                fun isIn(ranges: List<Range>) = r.trace >= 0 && ranges.any { it.chain == first.chainId && first.resSeq in it.start..it.end }
+                val isHelix = isIn(helices)
+                val isSheet = !isHelix && isIn(sheets)
+                for (a in r.first..r.last) {
+                    val atom = kept[a]
+                    placed += atom.copy(
+                        x = (atom.x - cx).toFloat(), y = (atom.y - cy).toFloat(), z = (atom.z - cz).toFloat(),
+                        isHelix = isHelix, isSheet = isSheet,
+                        // Changed amino acids are listed like ligands, but they are part of the chain.
+                        isHetero = atom.isHetero && !inChain[i]
                     )
-                    serialToIndex[serial] = atoms.size
-                    atoms.add(atom)
-
-                    chainResidueSet.getOrPut(chainId) { mutableSetOf() }.add(resSeq)
-                } catch (_: Exception) {}
-            } else if (line.startsWith("CONECT")) {
-                try {
-                    val parts = line.split("\\s+".toRegex()).filter { it.isNotEmpty() }
-                    if (parts.size >= 3) {
-                        val srcSerial = parts[1].toIntOrNull()
-                        if (srcSerial != null) {
-                            for (i in 2 until parts.size) {
-                                val dstSerial = parts[i].toIntOrNull()
-                                if (dstSerial != null && srcSerial < dstSerial) {
-                                    explicitBonds.add(srcSerial to dstSerial)
-                                }
-                            }
-                        }
-                    }
-                } catch (_: Exception) {}
-            }
-        }
-
-        if (atoms.isEmpty()) {
-            return Molecule.EMPTY.copy(id = defaultId, title = "Empty Molecule")
-        }
-
-        // Geometric Center
-        var sumX = 0.0
-        var sumY = 0.0
-        var sumZ = 0.0
-        for (a in atoms) {
-            sumX += a.x
-            sumY += a.y
-            sumZ += a.z
-        }
-        val cx = (sumX / atoms.size).toFloat()
-        val cy = (sumY / atoms.size).toFloat()
-        val cz = (sumZ / atoms.size).toFloat()
-
-        // Center atoms at origin
-        val centeredAtoms = atoms.map {
-            it.copy(x = it.x - cx, y = it.y - cy, z = it.z - cz)
-        }
-
-        // Bounding Extent
-        var maxDistSq = 0f
-        for (a in centeredAtoms) {
-            val dSq = a.x * a.x + a.y * a.y + a.z * a.z
-            if (dSq > maxDistSq) maxDistSq = dSq
-        }
-        val maxExtent = max(sqrt(maxDistSq), 5.0f)
-
-        // Generate Covalent Bonds
-        val bonds = computeBonds(centeredAtoms, explicitBonds, serialToIndex)
-
-        // Chains
-        val chains = chainResidueSet.map { (cid, residues) ->
-            val atomCount = centeredAtoms.count { it.chainId == cid }
-            Chain(id = cid, atomCount = atomCount, residueCount = residues.size)
-        }.sortedBy { it.id }
-
-        // Chemical Formula & Mass
-        val counts = mutableMapOf<String, Int>()
-        var mw = 0f
-        for (a in centeredAtoms) {
-            counts[a.element.symbol] = (counts[a.element.symbol] ?: 0) + 1
-            mw += a.element.mass
-        }
-        val formula = buildString {
-            val c = counts["C"]
-            if (c != null) append("C").append(if (c > 1) c else "")
-            val h = counts["H"]
-            if (h != null) append("H").append(if (h > 1) h else "")
-            counts.keys.filter { it != "C" && it != "H" }.sorted().forEach { sym ->
-                val cnt = counts[sym] ?: 0
-                append(sym).append(if (cnt > 1) cnt else "")
-            }
-        }
-
-        return Molecule(
-            id = defaultId,
-            title = if (title.isBlank()) defaultId else title,
-            atoms = centeredAtoms,
-            bonds = bonds,
-            chains = chains,
-            center = floatArrayOf(cx, cy, cz),
-            maxExtent = maxExtent,
-            formula = formula,
-            molecularWeight = mw
-        )
-    }
-
-    private fun extractElementFromAtomName(name: String): String {
-        val trimmed = name.trim().uppercase()
-        if (trimmed.isEmpty()) return "C"
-        if (trimmed.length >= 2 && trimmed[0].isLetter() && trimmed[1].isLowerCase()) {
-            return trimmed.substring(0, 2)
-        }
-        val firstChar = trimmed.first { it.isLetter() }
-        return firstChar.toString()
-    }
-
-    private fun computeBonds(
-        atoms: List<Atom>,
-        explicitBonds: List<Pair<Int, Int>>,
-        serialToIndex: Map<Int, Int>
-    ): List<Bond> {
-        val result = mutableListOf<Bond>()
-        val bondSet = mutableSetOf<Long>()
-
-        fun addBond(i: Int, j: Int) {
-            val a = min(i, j)
-            val b = max(i, j)
-            val key = (a.toLong() shl 32) or (b.toLong() and 0xFFFFFFFFL)
-            if (bondSet.add(key)) {
-                result.add(Bond(a, b))
-            }
-        }
-
-        for ((s1, s2) in explicitBonds) {
-            val i1 = serialToIndex[s1]
-            val i2 = serialToIndex[s2]
-            if (i1 != null && i2 != null && i1 != i2) {
-                addBond(i1, i2)
-            }
-        }
-
-        val maxAtomsForBondDetection = 8000
-        val count = min(atoms.size, maxAtomsForBondDetection)
-        val cellSize = 2.4f
-        val grid = mutableMapOf<Long, MutableList<Int>>()
-
-        fun cellKey(x: Float, y: Float, z: Float): Long {
-            val xi = (x / cellSize).toInt()
-            val yi = (y / cellSize).toInt()
-            val zi = (z / cellSize).toInt()
-            return (xi.toLong() and 0x1FFFFFL shl 42) or
-                    (yi.toLong() and 0x1FFFFFL shl 21) or
-                    (zi.toLong() and 0x1FFFFFL)
-        }
-
-        for (i in 0 until count) {
-            val a = atoms[i]
-            if (a.isWater) continue
-            val key = cellKey(a.x, a.y, a.z)
-            grid.getOrPut(key) { mutableListOf() }.add(i)
-        }
-
-        for (i in 0 until count) {
-            val a1 = atoms[i]
-            if (a1.isWater) continue
-
-            val xi = (a1.x / cellSize).toInt()
-            val yi = (a1.y / cellSize).toInt()
-            val zi = (a1.z / cellSize).toInt()
-
-            for (dx in -1..1) {
-                for (dy in -1..1) {
-                    for (dz in -1..1) {
-                        val neighborKey = ((xi + dx).toLong() and 0x1FFFFFL shl 42) or
-                                ((yi + dy).toLong() and 0x1FFFFFL shl 21) or
-                                ((zi + dz).toLong() and 0x1FFFFFL)
-                        val neighborAtoms = grid[neighborKey] ?: continue
-
-                        for (j in neighborAtoms) {
-                            if (i >= j) continue
-                            val a2 = atoms[j]
-                            val dxVal = a1.x - a2.x
-                            val dyVal = a1.y - a2.y
-                            val dzVal = a1.z - a2.z
-                            val distSq = dxVal * dxVal + dyVal * dyVal + dzVal * dzVal
-
-                            if (distSq < 0.25f) continue
-
-                            val maxDist = a1.element.covRadius + a2.element.covRadius + 0.45f
-                            if (distSq <= maxDist * maxDist) {
-                                addBond(i, j)
-                            }
-                        }
-                    }
                 }
             }
+
+            return Molecule(
+                id = id,
+                title = title.trim().replace(Regex("\\s+"), " ").ifEmpty { id },
+                atoms = placed,
+                bonds = bonds(placed),
+                chains = placed.indices.groupBy { placed[it].chainId }.toSortedMap().map { (chain, all) ->
+                    Chain(chain, all.size, residues.count { placed[it.first].chainId == chain })
+                },
+                residues = residues,
+                segments = segments,
+                disulfideBonds = Contacts.disulfides(placed),
+                polarContactCount = Contacts.countPolar(placed),
+                maxExtent = max(5f, sqrt(placed.maxOf { it.x * it.x + it.y * it.y + it.z * it.z })),
+                formula = formula(placed),
+                molecularWeight = placed.sumOf { it.element.mass.toDouble() }.toFloat(),
+                modelCount = max(1, models)
+            )
         }
 
-        return result
+        private fun residues(atoms: List<Atom>): List<Residue> {
+            val found = ArrayList<Residue>()
+            var first = 0
+            for (i in 1..atoms.size) {
+                if (i < atoms.size && atoms[i].isSameResidue(atoms[first])) continue
+                val all = first until i
+                val trace = all.firstOrNull { atoms[it].isAlphaCarbon } ?: all.firstOrNull { atoms[it].name == "C4'" || atoms[it].name == "C4*" }
+                found += Residue(first, i - 1, trace ?: -1)
+                first = i
+            }
+            return found
+        }
+
+        /** An atom, or a whole side chain, may be listed at several places. Together they would be a tangle. */
+        private fun mostLikelyPlaces(): List<Atom> {
+            if (places.all { it == ' ' }) return atoms
+            val kept = ArrayList<Atom>(atoms.size)
+            for (r in residues(atoms)) {
+                val all = r.first..r.last
+                val best = all.filter { places[it] != ' ' }.maxByOrNull { atoms[it].occupancy }
+                for (i in all) {
+                    if (best == null || places[i] == ' ' && atoms[i].resName == atoms[best].resName || places[i] == places[best]) kept += atoms[i]
+                }
+            }
+            return kept
+        }
+
+        /** Chains without their gaps: neighbors are as far apart as the bond between them allows. */
+        private fun segments(atoms: List<Atom>, residues: List<Residue>): List<IntArray> {
+            val found = ArrayList<IntArray>()
+            val current = ArrayList<Int>()
+            fun finish() {
+                if (current.size >= 2) found += current.toIntArray()
+                current.clear()
+            }
+            residues.forEachIndexed { i, r ->
+                val before = current.lastOrNull()?.let { atoms[residues[it].trace] }
+                val here = atoms.getOrNull(r.trace)
+                val isNext = before != null && here != null && before.chainId == here.chainId && before.name == here.name &&
+                    before.distanceTo(here) < if (here.isAlphaCarbon) 4.6f else 8f
+                if (!isNext) finish()
+                if (here != null) current += i
+            }
+            finish()
+            return found
+        }
+
+        private fun bonds(atoms: List<Atom>): List<Bond> {
+            val found = LinkedHashSet<Bond>()
+            val bySerial = HashMap<Int, Int>()
+            atoms.forEachIndexed { i, a -> bySerial[a.serial] = if (a.serial in bySerial) -1 else i } // -1: the number is not unique
+            for (serials in connections) {
+                val from = bySerial[serials.firstOrNull() ?: continue] ?: continue
+                for (n in 1 until serials.size) {
+                    val to = bySerial[serials[n]] ?: continue
+                    if (from >= 0 && to >= 0 && from != to) found += Bond(min(from, to), max(from, to))
+                }
+            }
+
+            // Ions have no bonds, metals only have those with carbon that are listed, and a water molecule only has those of its own.
+            fun canBond(a: Atom) = !a.element.isIon
+            fun isOrganic(a: Atom) = a.element == Element.CARBON || a.element.isHydrogen
+            val grid = AtomGrid(atoms, 3.6f, ::canBond)
+            for (i in atoms.indices) {
+                val a = atoms[i]
+                if (canBond(a)) grid.near(i) { j, distance ->
+                    val b = atoms[j]
+                    if (j > i && distance > 0.5f && distance <= a.element.covRadius + b.element.covRadius + 0.45f &&
+                        (!a.isWater && !b.isWater || a.isSameResidue(b)) && !(a.element.isHydrogen && b.element.isHydrogen) &&
+                        !(a.element.isMetal && isOrganic(b)) && !(b.element.isMetal && isOrganic(a))
+                    ) found += Bond(i, j)
+                }
+            }
+            return found.toList()
+        }
+
+        /** Carbon first, then hydrogen, then the rest by the alphabet. Without carbon, all by the alphabet. */
+        private fun formula(atoms: List<Atom>): String {
+            val counts = atoms.filter { it.element != Element.UNKNOWN }.groupingBy { it.element.symbol }.eachCount().toSortedMap()
+            val first = if ("C" in counts) listOf("C", "H").filter { it in counts } else emptyList()
+            return (first + (counts.keys - first.toSet())).joinToString("") { it + if (counts.getValue(it) > 1) counts[it] else "" }
+        }
     }
 }

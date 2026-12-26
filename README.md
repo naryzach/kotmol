@@ -17,9 +17,17 @@ KotMol (Android) and SwiftMol (`ios/`, iOS 16+) are the mobile siblings of [Oxid
 - **Comprehensive Representations**: Ribbon (Cartoon), Ball & Stick, Spacefill (vdW), Sticks, Backbone Trace, and Wireframe.
 - **Mobile Touch Controls**: 1-finger orbit, 2-finger pan, pinch zoom, double-tap reset, quick `Sidechains ON/OFF` & `Strip Waters` pills, and Auto-Spin.
 
+### In the Android app
+
+- **Files**: Reads `.pdb` and `.ent` files, also as `.gz`. Of NMR files the first model is shown, and of atoms with alternate places the most likely one. mmCIF files cannot be read yet.
+- **Ribbon**: Follows the backbone, with arrows for strands. Ligands and ions are shown as ball & stick.
+- **By Chain**: A color of its own for each of up to 12 chains.
+- **Tap an atom**: Close-up of its residue with hydrogen bonds. Tap beside the structure or go back to leave it.
+- **Labels, pins & notes**: Kept on the device for every structure, by its ID or file name.
+
 ---
 
 ## Platforms
 
-- **Android (`app/`)**: Kotlin + Jetpack Compose + OpenGL ES 2.0.
+- **Android (`app/`)**: Kotlin + Jetpack Compose + OpenGL ES 2.0. `./gradlew :app:testDebugUnitTest` also opens every screen without a phone and saves pictures of them in `app/build/screens`.
 - **iOS (`ios/`)**: Swift 5.9+ + SwiftUI + SceneKit (`SwiftMolKit` + `SwiftMol` app). See [ios/README.md](ios/README.md) for SwiftPM tests and Xcode build commands.
