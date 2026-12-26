@@ -1,313 +1,307 @@
 import Foundation
 
-public enum PdbParser {
+/// The file cannot be shown. The message says why, in words for the person who opened it.
+public struct UnreadableStructure: LocalizedError, Equatable, Sendable {
+    public let message: String
 
-    private struct SecStructRange {
-        let chain: String
-        let start: Int
-        let end: Int
+    public init(_ message: String) { self.message = message }
+
+    public var errorDescription: String? { message }
+}
+
+/// Reads files in the PDB format, where every value has its fixed columns.
+///
+/// Of a file with many models only the first one is read, and of an atom with several possible places only the most likely one.
+public enum PdbParser {
+    public static let maxAtoms = 250_000
+
+    public static func parse(_ content: String, defaultId: String = "Structure") throws -> Molecule {
+        try parse(Data(content.utf8), defaultId: defaultId)
     }
 
-    public static func parse(_ content: String, defaultId: String = "Structure") -> Molecule {
-        var atoms: [Atom] = []
-        var explicitBonds: [(Int, Int)] = []
-        var helices: [SecStructRange] = []
-        var sheets: [SecStructRange] = []
-        var title = defaultId
-        var chainResidueSet: [String: Set<Int>] = [:]
-        var serialToIndex: [Int: Int] = [:]
+    public static func parse(_ content: Data, defaultId: String) throws -> Molecule {
+        var file = PdbFile()
+        try content.withUnsafeBytes { try file.read($0) }
+        return try file.molecule(id: defaultId)
+    }
+}
 
-        let lines = content.components(separatedBy: .newlines)
-        for line in lines {
-            if line.hasPrefix("TITLE") {
-                let startIndex = line.index(line.startIndex, offsetBy: min(10, line.count))
-                let t = String(line[startIndex...]).trimmingCharacters(in: .whitespacesAndNewlines)
-                if title == defaultId || title.isEmpty {
-                    title = t
-                } else if title.count < 100 {
-                    title += " " + t
-                }
-            } else if line.hasPrefix("HELIX ") {
-                if line.count >= 20 {
-                    let chain = substring(line, from: 19, to: 20).trimmingCharacters(in: .whitespaces)
-                    let startSeq = Int(substring(line, from: 21, to: 25).trimmingCharacters(in: .whitespaces)) ?? 0
-                    let endSeq = Int(substring(line, from: 33, to: 37).trimmingCharacters(in: .whitespaces)) ?? 0
-                    if startSeq > 0 && endSeq >= startSeq {
-                        helices.append(SecStructRange(chain: chain.isEmpty ? "A" : chain, start: startSeq, end: endSeq))
-                    }
-                }
-            } else if line.hasPrefix("SHEET ") {
-                if line.count >= 22 {
-                    let chain = substring(line, from: 21, to: 22).trimmingCharacters(in: .whitespaces)
-                    let startSeq = Int(substring(line, from: 22, to: 26).trimmingCharacters(in: .whitespaces)) ?? 0
-                    let endSeq = Int(substring(line, from: 33, to: 37).trimmingCharacters(in: .whitespaces)) ?? 0
-                    if startSeq > 0 && endSeq >= startSeq {
-                        sheets.append(SecStructRange(chain: chain.isEmpty ? "A" : chain, start: startSeq, end: endSeq))
-                    }
-                }
-            } else if line.hasPrefix("ATOM  ") || line.hasPrefix("HETATM") {
-                let isHetero = line.hasPrefix("HETATM")
-                let serialStr = substring(line, from: 6, to: 11).trimmingCharacters(in: .whitespaces)
-                let serial = Int(serialStr) ?? (atoms.count + 1)
-                let name = substring(line, from: 12, to: 16).trimmingCharacters(in: .whitespaces)
-                let resName = substring(line, from: 17, to: 20).trimmingCharacters(in: .whitespaces)
-                var chainId = substring(line, from: 21, to: 22).trimmingCharacters(in: .whitespaces)
-                if chainId.isEmpty { chainId = "A" }
-                let resSeqStr = substring(line, from: 22, to: 26).trimmingCharacters(in: .whitespaces)
-                let resSeq = Int(resSeqStr) ?? 1
+/// One line of the file. Columns are counted from 0, and `to` is the first one that does not belong to a value any more.
+private struct Line {
+    let bytes: UnsafeRawBufferPointer
 
-                let xStr = substring(line, from: 30, to: 38).trimmingCharacters(in: .whitespaces)
-                let yStr = substring(line, from: 38, to: 46).trimmingCharacters(in: .whitespaces)
-                let zStr = substring(line, from: 46, to: 54).trimmingCharacters(in: .whitespaces)
-                let x = Float(xStr) ?? 0.0
-                let y = Float(yStr) ?? 0.0
-                let z = Float(zStr) ?? 0.0
+    private static let space = UInt8(ascii: " ")
 
-                let occStr = substring(line, from: 54, to: 60).trimmingCharacters(in: .whitespaces)
-                let bFactorStr = substring(line, from: 60, to: 66).trimmingCharacters(in: .whitespaces)
-                let occ = Float(occStr) ?? 1.0
-                let bFactor = Float(bFactorStr) ?? 0.0
+    subscript(column: Int) -> UInt8 { column < bytes.count ? bytes[column] : Self.space }
 
-                let symStr = substring(line, from: 76, to: 78).trimmingCharacters(in: .whitespaces)
-                let elementSym = !symStr.isEmpty ? symStr : extractElementFromAtomName(name)
+    func starts(with text: StaticString) -> Bool {
+        guard bytes.count >= text.utf8CodeUnitCount else { return false }
+        for i in 0..<text.utf8CodeUnitCount where bytes[i] != text.utf8Start[i] { return false }
+        return true
+    }
 
-                let inHelix = helices.contains { $0.chain == chainId && resSeq >= $0.start && resSeq <= $0.end }
-                let inSheet = sheets.contains { $0.chain == chainId && resSeq >= $0.start && resSeq <= $0.end }
+    /// The columns without the spaces around them.
+    private func trimmed(_ from: Int, _ to: Int) -> Range<Int> {
+        var low = from, high = min(to, bytes.count)
+        while low < high && bytes[low] <= Self.space { low += 1 }
+        while high > low && bytes[high - 1] <= Self.space { high -= 1 }
+        return low < high ? low..<high : 0..<0 // The line may end before `from`.
+    }
 
-                let element = Element.fromSymbol(elementSym)
-                let atom = Atom(
-                    serial: serial,
-                    name: name,
-                    element: element,
-                    resName: resName,
-                    chainId: chainId,
-                    resSeq: resSeq,
-                    x: x,
-                    y: y,
-                    z: z,
-                    occupancy: occ,
-                    tempFactor: bFactor,
-                    isHetero: isHetero,
-                    isHelix: inHelix,
-                    isSheet: inSheet
-                )
-                serialToIndex[serial] = atoms.count
-                atoms.append(atom)
+    func text(_ from: Int, _ to: Int) -> String { String(decoding: bytes[trimmed(from, to)], as: UTF8.self) }
 
-                if !isHetero {
-                    var set = chainResidueSet[chainId] ?? Set<Int>()
-                    set.insert(resSeq)
-                    chainResidueSet[chainId] = set
-                }
-            } else if line.hasPrefix("CONECT") {
-                let parts = line.split(separator: " ", omittingEmptySubsequences: true)
-                if parts.count >= 3, let source = Int(parts[1]) {
-                    for targetStr in parts.dropFirst(2) {
-                        if let target = Int(targetStr) {
-                            explicitBonds.append((source, target))
-                        }
-                    }
-                }
+    func number(_ from: Int, _ to: Int) -> Float? {
+        let range = trimmed(from, to)
+        guard !range.isEmpty else { return nil }
+        // Nearly all numbers are simple ones, like -12.345.
+        var value = 0, decimals = 1, hasPoint = false, digits = 0
+        let isNegative = bytes[range.lowerBound] == UInt8(ascii: "-")
+        for i in range.dropFirst(isNegative ? 1 : 0) {
+            let byte = bytes[i]
+            if byte == UInt8(ascii: ".") && !hasPoint {
+                hasPoint = true
+            } else if byte >= 48 && byte <= 57 && digits < 15 {
+                value = value * 10 + Int(byte - 48)
+                digits += 1
+                if hasPoint { decimals *= 10 }
+            } else {
+                return Float(text(from, to)).flatMap { $0.isFinite ? $0 : nil }
             }
         }
+        guard digits > 0 else { return nil }
+        let size = Float(Double(value) / Double(decimals))
+        return isNegative ? -size : size
+    }
 
-        if atoms.isEmpty {
-            return Molecule.empty
+    /// Numbers that have become too long for their columns go on with letters: after 9999 comes A000.
+    func count(_ from: Int, _ to: Int) -> Int? {
+        let text = self.text(from, to)
+        if let number = Int(text) { return number }
+        guard text.utf8.count == to - from, let first = text.first, first.isLetter, let value = Int(text, radix: 36) else { return nil }
+        var before = 10, decimal = 10
+        for _ in 1..<(to - from) {
+            before *= 36
+            decimal *= 10
         }
+        return value >= before ? value - before + decimal : nil
+    }
+}
 
-        // Center calculation
-        var sumX: Float = 0.0
-        var sumY: Float = 0.0
-        var sumZ: Float = 0.0
-        for a in atoms {
-            sumX += a.x
-            sumY += a.y
-            sumZ += a.z
+private struct PdbFile {
+    private struct Section {
+        let chain: String
+        let numbers: ClosedRange<Int>
+    }
+
+    /// No file starts with more remarks than this.
+    private static let maxLinesBeforeAtoms = 200_000
+
+    private static let standardResidues: Set<String> = [
+        "ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY", "HIS", "ILE", "LEU", "LYS", "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL",
+        "A", "C", "G", "U", "DA", "DC", "DG", "DT"
+    ]
+
+    private var atoms: [Atom] = []
+    /// For every atom the letter of its alternate place, or a space.
+    private var places: [UInt8] = []
+    private var connections: [[Int]] = []
+    private var helices: [Section] = []
+    private var sheets: [Section] = []
+    private var title = ""
+    private var models = 0
+    private var isOtherModel = false
+    private var isCif = false
+
+    mutating func read(_ bytes: UnsafeRawBufferPointer) throws {
+        var start = 0, count = 0
+        while start < bytes.count && !isCif {
+            var end = start
+            while end < bytes.count && bytes[end] != 10 && bytes[end] != 13 { end += 1 }
+            try read(Line(bytes: UnsafeRawBufferPointer(rebasing: bytes[start..<end])))
+            start = end + 1
+            count += 1
+            if count > Self.maxLinesBeforeAtoms && atoms.isEmpty { return }
+            if count % 4096 == 0 { try Task.checkCancellation() }
         }
-        let cx = sumX / Float(atoms.count)
-        let cy = sumY / Float(atoms.count)
-        let cz = sumZ / Float(atoms.count)
+    }
 
-        var maxDistSq: Float = 0.0
-        var centeredAtoms: [Atom] = []
-        centeredAtoms.reserveCapacity(atoms.count)
+    private mutating func read(_ line: Line) throws {
+        if line.starts(with: "ATOM  ") || line.starts(with: "HETATM") {
+            if !isOtherModel { try readAtom(line) }
+        } else if line.starts(with: "MODEL ") {
+            models += 1
+            isOtherModel = !atoms.isEmpty
+        } else if line.starts(with: "CONECT") {
+            connections.append(connection(line))
+        } else if line.starts(with: "TITLE") {
+            if title.count < 200 { title += " " + line.text(10, line.bytes.count) }
+        } else if line.starts(with: "HELIX ") {
+            if let section = section(line, chainAt: 19, startAt: 21) { helices.append(section) }
+        } else if line.starts(with: "SHEET ") {
+            if let section = section(line, chainAt: 21, startAt: 22) { sheets.append(section) }
+        } else if line.starts(with: "_atom_site.") {
+            isCif = true
+        }
+    }
 
-        for a in atoms {
-            let nx = a.x - cx
-            let ny = a.y - cy
-            let nz = a.z - cz
-            let dSq = nx * nx + ny * ny + nz * nz
-            if dSq > maxDistSq {
-                maxDistSq = dSq
+    private func section(_ line: Line, chainAt: Int, startAt: Int) -> Section? {
+        guard let start = line.count(startAt, startAt + 4), let end = line.count(33, 37), start <= end else { return nil }
+        let chain = line.text(chainAt, chainAt + 1)
+        return Section(chain: chain.isEmpty ? "A" : chain, numbers: start...end)
+    }
+
+    /// The numbers fill their columns when they are long. Some programs write them with single spaces instead.
+    private func connection(_ line: Line) -> [Int] {
+        let inColumns = stride(from: 6, to: line.bytes.count, by: 5).map { line.text($0, $0 + 5) }.filter { !$0.isEmpty }
+        let numbers = inColumns.compactMap { Int($0) }
+        if numbers.count == inColumns.count { return numbers }
+        return line.text(6, line.bytes.count).split(separator: " ").compactMap { Int($0) }
+    }
+
+    private mutating func readAtom(_ line: Line) throws {
+        // An atom without a place cannot be drawn.
+        guard let x = line.number(30, 38), let y = line.number(38, 46), let z = line.number(46, 54) else { return }
+        guard atoms.count < PdbParser.maxAtoms else {
+            throw UnreadableStructure("This structure has more than \(PdbParser.maxAtoms) atoms. That is too much for this app.")
+        }
+        let isHetero = line.starts(with: "HETATM")
+        let residue = line.text(17, 21).uppercased()
+        let chain = line.text(21, 22)
+        atoms.append(Atom(
+            serial: line.count(6, 11) ?? -1,
+            name: line.text(12, 16),
+            element: Element.known(line.text(76, 78)) ?? element(line, residue, isHetero),
+            resName: residue,
+            chainId: chain.isEmpty ? "A" : chain,
+            resSeq: line.count(22, 26) ?? 1,
+            insCode: line.text(26, 27),
+            x: x, y: y, z: z,
+            occupancy: line.number(54, 60) ?? 1,
+            tempFactor: line.number(60, 66) ?? 0,
+            isHetero: isHetero
+        ))
+        places.append(line[16])
+    }
+
+    /// The element from the name of the atom: " CA " is a carbon atom, "CA  " is calcium.
+    private func element(_ line: Line, _ residue: String, _ isHetero: Bool) -> Element {
+        let name = line.text(12, 16)
+        if name.uppercased() == residue, let ion = Element.known(name) { return ion }
+        func isLetter(_ byte: UInt8) -> Bool { (65...90).contains(byte & 0xDF) }
+        let isLong = isLetter(line[12]) && !(name.count == 4 && name.hasPrefix("H"))
+        if isLong && isHetero && !Self.standardResidues.contains(residue), let metal = Element.known(line.text(12, 14)) { return metal }
+        return name.first { $0.isLetter }.flatMap { Element.known(String($0)) } ?? .unknown
+    }
+
+    func molecule(id: String) throws -> Molecule {
+        if isCif { throw UnreadableStructure("This is an mmCIF file. SwiftMol can only read files in the PDB format.") }
+        if atoms.isEmpty { throw UnreadableStructure("There are no atoms in this file. SwiftMol reads files in the PDB format.") }
+
+        var kept = mostLikelyPlaces()
+        try Task.checkCancellation()
+        let sum = kept.reduce(into: SIMD3<Double>()) { $0 += SIMD3(Double($1.x), Double($1.y), Double($1.z)) }
+        let middle = sum / Double(kept.count)
+
+        let residues = Backbone.residues(of: kept)
+        let inChain = Set(Backbone.segments(of: kept, residues).joined())
+        for (i, residue) in residues.enumerated() {
+            let first = kept[residue.first]
+            func isIn(_ sections: [Section]) -> Bool {
+                residue.trace != nil && sections.contains { $0.numbers.contains(first.resSeq) && $0.chain == first.chainId }
             }
-            centeredAtoms.append(
-                Atom(
-                    serial: a.serial,
-                    name: a.name,
-                    element: a.element,
-                    resName: a.resName,
-                    chainId: a.chainId,
-                    resSeq: a.resSeq,
-                    x: nx,
-                    y: ny,
-                    z: nz,
-                    occupancy: a.occupancy,
-                    tempFactor: a.tempFactor,
-                    isHetero: a.isHetero,
-                    isHelix: a.isHelix,
-                    isSheet: a.isSheet
-                )
-            )
+            let isHelix = isIn(helices)
+            let isSheet = !isHelix && isIn(sheets)
+            for a in residue.atoms {
+                kept[a].x = Float(Double(kept[a].x) - middle.x)
+                kept[a].y = Float(Double(kept[a].y) - middle.y)
+                kept[a].z = Float(Double(kept[a].z) - middle.z)
+                kept[a].isHelix = isHelix
+                kept[a].isSheet = isSheet
+                // Changed amino acids are listed like ligands, but they are part of the chain.
+                if inChain.contains(i) { kept[a].isHetero = false }
+            }
         }
-        let maxExtent = max(10.0, sqrt(maxDistSq))
+        try Task.checkCancellation()
 
-        // Covalent Bonds
-        let bonds = computeBonds(centeredAtoms, explicitBonds: explicitBonds, serialToIndex: serialToIndex)
-
-        // Chains
-        var chains: [Chain] = []
-        for (cid, residues) in chainResidueSet {
-            let atomCount = centeredAtoms.filter { $0.chainId == cid }.count
-            chains.append(Chain(id: cid, atomCount: atomCount, residueCount: residues.count))
-        }
-        chains.sort { $0.id < $1.id }
-
-        // Chemical Formula & Mass
-        var counts: [String: Int] = [:]
-        var mw: Float = 0.0
-        for a in centeredAtoms {
-            counts[a.element.symbol, default: 0] += 1
-            mw += a.element.mass
-        }
-
-        var formula = ""
-        if let c = counts["C"] {
-            formula += "C" + (c > 1 ? "\(c)" : "")
-        }
-        if let h = counts["H"] {
-            formula += "H" + (h > 1 ? "\(h)" : "")
-        }
-        for sym in counts.keys.filter({ $0 != "C" && $0 != "H" }).sorted() {
-            let cnt = counts[sym] ?? 0
-            formula += sym + (cnt > 1 ? "\(cnt)" : "")
-        }
-
+        var atomsOfChain: [String: Int] = [:], residuesOfChain: [String: Int] = [:]
+        for a in kept { atomsOfChain[a.chainId, default: 0] += 1 }
+        for r in residues { residuesOfChain[kept[r.first].chainId, default: 0] += 1 }
+        let name = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return Molecule(
-            id: defaultId,
-            title: title.trimmingCharacters(in: .whitespaces).isEmpty ? defaultId : title,
-            atoms: centeredAtoms,
-            bonds: bonds,
-            chains: chains,
-            center: [cx, cy, cz],
-            maxExtent: maxExtent,
-            formula: formula,
-            molecularWeight: mw
+            id: id,
+            title: name.isEmpty ? id : name,
+            atoms: kept,
+            bonds: bonds(kept),
+            chains: atomsOfChain.keys.sorted().map { Chain(id: $0, atomCount: atomsOfChain[$0] ?? 0, residueCount: residuesOfChain[$0] ?? 0) },
+            center: [Float(middle.x), Float(middle.y), Float(middle.z)],
+            maxExtent: max(5, (kept.map { $0.x * $0.x + $0.y * $0.y + $0.z * $0.z }.max() ?? 0).squareRoot()),
+            formula: formula(kept),
+            molecularWeight: Float(kept.reduce(0.0) { $0 + Double($1.element.mass) }),
+            modelCount: max(1, models)
         )
     }
 
-    private static func substring(_ s: String, from start: Int, to end: Int) -> String {
-        guard start < s.count else { return "" }
-        let startIndex = s.index(s.startIndex, offsetBy: start)
-        let endIndex = s.index(s.startIndex, offsetBy: min(end, s.count))
-        guard startIndex <= endIndex else { return "" }
-        return String(s[startIndex..<endIndex])
+    /// An atom, or a whole side chain, may be listed at several places. Together they would be a tangle.
+    private func mostLikelyPlaces() -> [Atom] {
+        let single = UInt8(ascii: " ")
+        if places.allSatisfy({ $0 == single }) { return atoms }
+        var kept: [Atom] = []
+        kept.reserveCapacity(atoms.count)
+        for residue in Backbone.residues(of: atoms) {
+            var best: Int?
+            for i in residue.atoms where places[i] != single && atoms[i].occupancy > (best.map { atoms[$0].occupancy } ?? -.infinity) { best = i }
+            for i in residue.atoms {
+                if let best, places[i] == single ? atoms[i].resName != atoms[best].resName : places[i] != places[best] { continue }
+                kept.append(atoms[i])
+            }
+        }
+        return kept
     }
 
-    private static func extractElementFromAtomName(_ name: String) -> String {
-        let trimmed = name.trimmingCharacters(in: .whitespaces).uppercased()
-        if trimmed.isEmpty { return "C" }
-        // Two-letter elements often start with letter followed by lower-case or digit
-        let letters = trimmed.filter { $0.isLetter }
-        if letters.count >= 2 {
-            let firstTwo = String(letters.prefix(2))
-            if Element.registry[firstTwo] != nil {
-                return firstTwo
-            }
-        }
-        if let first = letters.first {
-            return String(first)
-        }
-        return "C"
-    }
-
-    private static func computeBonds(
-        _ atoms: [Atom],
-        explicitBonds: [(Int, Int)],
-        serialToIndex: [Int: Int]
-    ) -> [Bond] {
-        var result: [Bond] = []
-        var bondSet = Set<Int64>()
-
-        func addBond(_ i: Int, _ j: Int) {
-            let a = min(i, j)
-            let b = max(i, j)
-            let key = (Int64(a) << 32) | (Int64(b) & 0xFFFFFFFF)
-            if bondSet.insert(key).inserted {
-                result.append(Bond(atom1Index: a, atom2Index: b))
-            }
+    private func bonds(_ atoms: [Atom]) -> [Bond] {
+        var found: [Bond] = []
+        var known = Set<Bond>()
+        func add(_ i: Int, _ j: Int) {
+            let bond = Bond(atom1Index: min(i, j), atom2Index: max(i, j))
+            if known.insert(bond).inserted { found.append(bond) }
         }
 
-        for (s1, s2) in explicitBonds {
-            if let i1 = serialToIndex[s1], let i2 = serialToIndex[s2], i1 != i2 {
-                addBond(i1, i2)
-            }
-        }
-
-        let maxAtomsForBondDetection = 8000
-        let count = min(atoms.count, maxAtomsForBondDetection)
-        let cellSize: Float = 2.4
-        var grid: [Int64: [Int]] = [:]
-
-        func cellKey(_ x: Float, _ y: Float, _ z: Float) -> Int64 {
-            let xi = Int64(Int(floor(x / cellSize)))
-            let yi = Int64(Int(floor(y / cellSize)))
-            let zi = Int64(Int(floor(z / cellSize)))
-            return ((xi & 0x1FFFFF) << 42) | ((yi & 0x1FFFFF) << 21) | (zi & 0x1FFFFF)
-        }
-
-        for i in 0..<count {
-            let a = atoms[i]
-            if a.isWater { continue }
-            let key = cellKey(a.x, a.y, a.z)
-            grid[key, default: []].append(i)
-        }
-
-        for i in 0..<count {
-            let a1 = atoms[i]
-            if a1.isWater { continue }
-
-            let xi = Int64(Int(floor(a1.x / cellSize)))
-            let yi = Int64(Int(floor(a1.y / cellSize)))
-            let zi = Int64(Int(floor(a1.z / cellSize)))
-
-            for dx: Int64 in -1...1 {
-                for dy: Int64 in -1...1 {
-                    for dz: Int64 in -1...1 {
-                        let neighborKey = (((xi + dx) & 0x1FFFFF) << 42) |
-                                          (((yi + dy) & 0x1FFFFF) << 21) |
-                                          ((zi + dz) & 0x1FFFFF)
-                        guard let neighborAtoms = grid[neighborKey] else { continue }
-
-                        for j in neighborAtoms {
-                            if i >= j { continue }
-                            let a2 = atoms[j]
-                            let dxVal = a1.x - a2.x
-                            let dyVal = a1.y - a2.y
-                            let dzVal = a1.z - a2.z
-                            let distSq = dxVal * dxVal + dyVal * dyVal + dzVal * dzVal
-
-                            if distSq < 0.25 { continue }
-
-                            let maxDist = a1.element.covRadius + a2.element.covRadius + 0.45
-                            if distSq <= (maxDist * maxDist) {
-                                addBond(i, j)
-                            }
-                        }
-                    }
+        if !connections.isEmpty {
+            var bySerial: [Int: Int] = [:]
+            for (i, a) in atoms.enumerated() { bySerial[a.serial] = bySerial[a.serial] == nil ? i : -1 } // -1: the number is not unique
+            for serials in connections {
+                guard let first = serials.first, let from = bySerial[first], from >= 0 else { continue }
+                for serial in serials.dropFirst() {
+                    if let to = bySerial[serial], to >= 0, to != from { add(from, to) }
                 }
             }
         }
 
-        return result
+        // Ions have no bonds, metals only have those with carbon that are listed, and a water molecule only has those of its own.
+        func isOrganic(_ a: Atom) -> Bool { a.element == .carbon || a.element.isHydrogen }
+        let grid = AtomGrid(atoms, reach: 3.6) { !$0.element.isIon }
+        for i in atoms.indices where !atoms[i].element.isIon {
+            let a = atoms[i]
+            grid.near(i) { j, distance in
+                guard j > i, distance > 0.5 else { return }
+                let b = atoms[j]
+                guard distance <= a.element.covRadius + b.element.covRadius + 0.45, !(a.element.isHydrogen && b.element.isHydrogen) else { return }
+                if (a.isWater || b.isWater) && !a.isSameResidue(as: b) { return }
+                if (a.element.isMetal && isOrganic(b)) || (b.element.isMetal && isOrganic(a)) { return }
+                add(i, j)
+            }
+        }
+        return found
+    }
+
+    /// Carbon first, then hydrogen, then the rest by the alphabet. Without carbon, all by the alphabet.
+    private func formula(_ atoms: [Atom]) -> String {
+        var counts: [String: Int] = [:]
+        for a in atoms where a.element != .unknown { counts[a.element.symbol, default: 0] += 1 }
+        let first = counts["C"] == nil ? [] : ["C", "H"].filter { counts[$0] != nil }
+        return (first + counts.keys.filter { !first.contains($0) }.sorted()).map { symbol in
+            let count = counts[symbol] ?? 0
+            return count > 1 ? "\(symbol)\(count)" : symbol
+        }.joined()
     }
 }

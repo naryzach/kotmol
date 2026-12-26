@@ -37,10 +37,65 @@ public enum SwiftMolTheme {
 }
 
 public extension Color {
-    init(hex: Int64, alpha: Double = 1.0) {
+    init(hex: Int, alpha: Double = 1.0) {
         let r = Double((hex >> 16) & 0xFF) / 255.0
         let g = Double((hex >> 8) & 0xFF) / 255.0
         let b = Double(hex & 0xFF) / 255.0
         self.init(red: r, green: g, blue: b, opacity: alpha)
+    }
+}
+
+extension View {
+    /// The rounded box with a thin border that everything here is drawn in.
+    func framed(_ fill: Color, border: Color = SwiftMolTheme.slate700, radius: CGFloat = 8, line: CGFloat = 1) -> some View {
+        background(fill)
+            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(border, lineWidth: line))
+            .clipShape(RoundedRectangle(cornerRadius: radius))
+    }
+}
+
+/// A small button that is on or off.
+struct Chip: View {
+    let title: String
+    var icon: String?
+    let isOn: Bool
+    var accent = SwiftMolTheme.cyan400
+    var fill = SwiftMolTheme.cyan500
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if let icon { Image(systemName: icon).font(.system(size: 10, weight: .semibold)) }
+                Text(title).lineLimit(1).fixedSize()
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundColor(isOn ? accent : SwiftMolTheme.slate400)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 34)
+            .framed(isOn ? fill.opacity(0.25) : SwiftMolTheme.slate800, border: isOn ? accent : SwiftMolTheme.slate700)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// Chips of which one is chosen, in a row that can be moved sideways.
+struct ChipRow<Value: Hashable>: View {
+    let values: [Value]
+    @Binding var chosen: Value
+    var accent = SwiftMolTheme.cyan400
+    var fill = SwiftMolTheme.cyan500
+    let name: (Value) -> String
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(values, id: \.self) { value in
+                    Chip(title: name(value), isOn: value == chosen, accent: accent, fill: fill) { chosen = value }
+                }
+            }
+        }
     }
 }

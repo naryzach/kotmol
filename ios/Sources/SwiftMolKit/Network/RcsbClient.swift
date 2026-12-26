@@ -1,65 +1,39 @@
 import Foundation
 
-public enum RcsbError: LocalizedError, Sendable {
-    case invalidPdbId(String)
-    case networkError(String)
-    case serverError(Int, String)
-    case emptyResponse(String)
-
-    public var errorDescription: String? {
-        switch self {
-        case .invalidPdbId(let id):
-            return "PDB ID must be a 4-character code (e.g. 1CRN, 1UBQ), received: '\(id)'"
-        case .networkError(let msg):
-            return "Network error connecting to RCSB wwPDB: \(msg)"
-        case .serverError(let code, let id):
-            return "RCSB server returned HTTP \(code): Structure '\(id)' not found or unavailable."
-        case .emptyResponse(let id):
-            return "Empty response received from RCSB for '\(id)'"
-        }
-    }
-}
-
-public final class RcsbClient: Sendable {
+/// Gets structures from the Protein Data Bank.
+public struct RcsbClient: Sendable {
     private let session: URLSession
 
-    public init(session: URLSession = .shared) {
-        self.session = session
+    public init(session: URLSession = .shared) { self.session = session }
+
+    public static func isId(_ text: String) -> Bool {
+        text.utf8.count == 4 && (48...57).contains(text.utf8.first ?? 0) && text.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) }
     }
 
-    public func fetchPdb(pdbId: String) async throws -> Molecule {
-        let cleanId = pdbId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard cleanId.count == 4 else {
-            throw RcsbError.invalidPdbId(pdbId)
+    /// Throws `UnreadableStructure` with an explanation when there is nothing to show. Can be cancelled at any time.
+    public func fetch(_ id: String) async throws -> Molecule {
+        guard Self.isId(id), let url = URL(string: "https://files.rcsb.org/download/\(id).pdb") else {
+            throw UnreadableStructure("A PDB ID is a digit and three letters or digits, such as 1CRN.")
         }
-
-        guard let url = URL(string: "https://files.rcsb.org/download/\(cleanId).pdb") else {
-            throw RcsbError.invalidPdbId(pdbId)
-        }
-
         var request = URLRequest(url: url)
-        request.setValue("SwiftMol-iOS/1.0.0", forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 25.0
+        request.setValue("SwiftMol-iOS", forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 30
 
-        let (data, response): (Data, URLResponse)
+        let data: Data, response: URLResponse
         do {
             (data, response) = try await session.data(for: request)
-        } catch {
-            throw RcsbError.networkError(error.localizedDescription)
+        } catch let error as URLError where error.code != .cancelled {
+            throw UnreadableStructure(
+                error.code == .timedOut
+                    ? "The Protein Data Bank did not answer in time. Try again."
+                    : "The Protein Data Bank could not be reached. Check the internet connection."
+            )
         }
-
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw RcsbError.networkError("Invalid HTTP response")
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 404 {
+            throw UnreadableStructure("\(id) was not found. Check the ID. Very large structures are not available in the PDB format.")
         }
-
-        guard httpResponse.statusCode == 200 else {
-            throw RcsbError.serverError(httpResponse.statusCode, cleanId)
-        }
-
-        guard let text = String(data: data, encoding: .utf8), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw RcsbError.emptyResponse(cleanId)
-        }
-
-        return PdbParser.parse(text, defaultId: cleanId)
+        guard code == 200 else { throw UnreadableStructure("The Protein Data Bank has a problem at the moment (\(code)). Try again later.") }
+        return try PdbParser.parse(data, defaultId: id)
     }
 }

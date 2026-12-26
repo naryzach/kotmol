@@ -3,7 +3,7 @@ import XCTest
 
 final class SwiftMolKitTests: XCTestCase {
 
-    func testParseSimpleWaterMolecule() {
+    func testParseSimpleWaterMolecule() throws {
         let pdb = """
         HEADER    TEST                                    01-OCT-26   TEST
         TITLE     WATER MOLECULE
@@ -14,7 +14,7 @@ final class SwiftMolKitTests: XCTestCase {
         END
         """
 
-        let mol = PdbParser.parse(pdb, defaultId: "TEST")
+        let mol = try PdbParser.parse(pdb, defaultId: "TEST")
         XCTAssertEqual(mol.id, "TEST")
         XCTAssertEqual(mol.title, "WATER MOLECULE")
         XCTAssertEqual(mol.totalAtoms, 3)
@@ -63,13 +63,13 @@ final class SwiftMolKitTests: XCTestCase {
         XCTAssertEqual(unknown.name, "Unknown")
     }
 
-    func testCenteringCoordinates() {
+    func testCenteringCoordinates() throws {
         let pdb = """
         ATOM      1  CA  MET A   1      10.000  20.000  30.000  1.00 15.00           C
         ATOM      2  CA  ALA A   2      20.000  40.000  60.000  1.00 15.00           C
         END
         """
-        let mol = PdbParser.parse(pdb, defaultId: "TWO")
+        let mol = try PdbParser.parse(pdb, defaultId: "TWO")
         XCTAssertEqual(mol.totalAtoms, 2)
         // Center was (15, 30, 45). Centered atoms should have sum 0
         let sumX = mol.atoms.reduce(0.0) { $0 + $1.x }

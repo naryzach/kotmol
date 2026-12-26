@@ -8,7 +8,6 @@ struct SwiftMolApp: App {
     var body: some Scene {
         WindowGroup {
             MainContentView()
-                .preferredColorScheme(.dark)
         }
     }
 }

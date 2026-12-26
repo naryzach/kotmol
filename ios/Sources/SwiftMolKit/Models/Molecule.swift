@@ -1,25 +1,23 @@
 import Foundation
-#if canImport(SwiftUI)
-import SwiftUI
-#endif
 
-public struct Atom: Codable, Identifiable, Equatable, Hashable, Sendable {
+public struct Atom: Equatable, Hashable, Sendable {
+    /// The number in the file. It may occur more than once, so it does not tell atoms apart.
     public let serial: Int
     public let name: String
     public let element: Element
     public let resName: String
     public let chainId: String
     public let resSeq: Int
-    public let x: Float
-    public let y: Float
-    public let z: Float
+    /// Tells apart residues of the same number, as in 52 and 52A. Mostly empty.
+    public let insCode: String
+    public internal(set) var x: Float
+    public internal(set) var y: Float
+    public internal(set) var z: Float
     public let occupancy: Float
     public let tempFactor: Float
-    public let isHetero: Bool
-    public let isHelix: Bool
-    public let isSheet: Bool
-
-    public var id: Int { serial }
+    public internal(set) var isHetero: Bool
+    public internal(set) var isHelix: Bool
+    public internal(set) var isSheet: Bool
 
     public init(
         serial: Int,
@@ -28,6 +26,7 @@ public struct Atom: Codable, Identifiable, Equatable, Hashable, Sendable {
         resName: String,
         chainId: String,
         resSeq: Int,
+        insCode: String = "",
         x: Float,
         y: Float,
         z: Float,
@@ -43,6 +42,7 @@ public struct Atom: Codable, Identifiable, Equatable, Hashable, Sendable {
         self.resName = resName
         self.chainId = chainId
         self.resSeq = resSeq
+        self.insCode = insCode
         self.x = x
         self.y = y
         self.z = z
@@ -53,119 +53,69 @@ public struct Atom: Codable, Identifiable, Equatable, Hashable, Sendable {
         self.isSheet = isSheet
     }
 
-    public var isWater: Bool {
-        resName.caseInsensitiveCompare("HOH") == .orderedSame ||
-        resName.caseInsensitiveCompare("WAT") == .orderedSame
-    }
+    var place: SIMD3<Float> { SIMD3(x, y, z) }
+
+    public var isWater: Bool { Self.waters.contains(resName) }
+
+    public var isNucleotide: Bool { Self.nucleotides.contains(resName) }
 
     public var isBackbone: Bool {
-        name == "CA" || name == "N" || name == "C" || name == "O" || name == "OXT"
+        guard !isHetero else { return false }
+        if isNucleotide { return Self.phosphate.contains(name) || name.hasSuffix("'") || name.hasSuffix("*") }
+        return Self.peptide.contains(name)
     }
 
-    public var isAlphaCarbon: Bool {
-        name == "CA"
+    public var isSideChain: Bool { !isHetero && !isWater && !isBackbone }
+
+    /// The calcium ion has the same name, "CA".
+    public var isAlphaCarbon: Bool { name == "CA" && element.atomicNumber == 6 }
+
+    /// For example "LYS 52A".
+    public var residueLabel: String { "\(resName) \(resSeq)\(insCode)" }
+
+    func isSameResidue(as other: Atom) -> Bool { resSeq == other.resSeq && chainId == other.chainId && insCode == other.insCode }
+
+    func distance(to other: Atom) -> Float {
+        let dx = x - other.x, dy = y - other.y, dz = z - other.z
+        return (dx * dx + dy * dy + dz * dz).squareRoot()
     }
 
-    public var isSideChain: Bool {
-        !isBackbone && !isWater && !isHetero
-    }
+    private static let waters: Set<String> = ["HOH", "WAT", "DOD", "H2O", "SOL", "TIP", "TIP3"]
+    private static let nucleotides: Set<String> = ["A", "C", "G", "U", "I", "N", "DA", "DC", "DG", "DT", "DU", "DI", "DN"]
+    private static let phosphate: Set<String> = ["P", "OP1", "OP2", "OP3", "O1P", "O2P", "O3P"]
+    private static let peptide: Set<String> = ["CA", "N", "C", "O", "OXT", "H", "HN", "HA", "HA2", "HA3", "H1", "H2", "H3"]
 }
 
-public struct DisulfideBond: Codable, Identifiable, Equatable, Hashable, Sendable {
-    public var id: String { "\(cys1Seq)-\(cys2Seq)" }
-    public let cys1Seq: Int
-    public let cys2Seq: Int
-    public let distance: Float
-
-    public init(cys1Seq: Int, cys2Seq: Int, distance: Float) {
-        self.cys1Seq = cys1Seq
-        self.cys2Seq = cys2Seq
-        self.distance = distance
-    }
-}
-
-public struct PolarContact: Codable, Identifiable, Equatable, Hashable, Sendable {
-    public var id: String { "\(res1Seq).\(atom1Name)-\(res2Seq).\(atom2Name)" }
-    public let atom1Name: String
-    public let res1Name: String
-    public let res1Seq: Int
-    public let atom2Name: String
-    public let res2Name: String
-    public let res2Seq: Int
-    public let distance: Float
-    public let x1: Float
-    public let y1: Float
-    public let z1: Float
-    public let x2: Float
-    public let y2: Float
-    public let z2: Float
-
-    public init(
-        atom1Name: String,
-        res1Name: String,
-        res1Seq: Int,
-        atom2Name: String,
-        res2Name: String,
-        res2Seq: Int,
-        distance: Float,
-        x1: Float,
-        y1: Float,
-        z1: Float,
-        x2: Float,
-        y2: Float,
-        z2: Float
-    ) {
-        self.atom1Name = atom1Name
-        self.res1Name = res1Name
-        self.res1Seq = res1Seq
-        self.atom2Name = atom2Name
-        self.res2Name = res2Name
-        self.res2Seq = res2Seq
-        self.distance = distance
-        self.x1 = x1
-        self.y1 = y1
-        self.z1 = z1
-        self.x2 = x2
-        self.y2 = y2
-        self.z2 = z2
-    }
-}
-
-public struct CustomAnnotation: Codable, Identifiable, Equatable, Hashable, Sendable {
-    public let id: String
-    public let resSeq: Int
-    public let resName: String
-    public let text: String
-    public let colorHex: Int64
-
-    public init(
-        id: String = UUID().uuidString,
-        resSeq: Int,
-        resName: String = "",
-        text: String,
-        colorHex: Int64 = 0x38BDF8
-    ) {
-        self.id = id
-        self.resSeq = resSeq
-        self.resName = resName
-        self.text = text
-        self.colorHex = colorHex
-    }
-}
-
-public struct Bond: Codable, Equatable, Hashable, Sendable {
+public struct Bond: Equatable, Hashable, Sendable {
     public let atom1Index: Int
     public let atom2Index: Int
-    public let order: Int
 
-    public init(atom1Index: Int, atom2Index: Int, order: Int = 1) {
+    public init(atom1Index: Int, atom2Index: Int) {
         self.atom1Index = atom1Index
         self.atom2Index = atom2Index
-        self.order = order
     }
 }
 
-public struct Chain: Codable, Identifiable, Equatable, Hashable, Sendable {
+/// Two atoms at a distance worth showing: a disulfide bridge or a polar contact.
+public struct Contact: Identifiable, Equatable, Hashable, Sendable {
+    public let atom1Index: Int
+    public let atom2Index: Int
+    public let distance: Float
+
+    public var id: String { "\(atom1Index)-\(atom2Index)" }
+}
+
+/// Neighboring atoms of the list that belong together.
+public struct Residue: Equatable, Sendable {
+    public let first: Int
+    public let last: Int
+    /// The atom that the ribbon goes through, or nil for what is not part of a chain.
+    public internal(set) var trace: Int?
+
+    public var atoms: ClosedRange<Int> { first...last }
+}
+
+public struct Chain: Identifiable, Equatable, Hashable, Sendable {
     public let id: String
     public let atomCount: Int
     public let residueCount: Int
@@ -177,40 +127,38 @@ public struct Chain: Codable, Identifiable, Equatable, Hashable, Sendable {
     }
 }
 
-public struct Molecule: Codable, Identifiable, Equatable, Hashable, Sendable {
+/// A structure as it was read. Every reading makes another one: a changed file may have the same name and size.
+public final class Molecule: Identifiable, Sendable {
     public let id: String
     public let title: String
     public let atoms: [Atom]
     public let bonds: [Bond]
     public let chains: [Chain]
-    public let center: [Float] // [cx, cy, cz]
-    public let maxExtent: Float // Bounding sphere radius
+    /// Where the middle of the structure was in the file: `[x, y, z]`. The atoms are placed around 0.
+    public let center: [Float]
+    /// Radius of a sphere around everything, in Å.
+    public let maxExtent: Float
     public let formula: String
     public let molecularWeight: Float
+    /// Files from NMR hold many models. Only the first one is shown.
+    public let modelCount: Int
+
+    public let residues: [Residue]
+    /// Unbroken pieces of the chains, as indices of `residues`.
+    public let segments: [[Int]]
+    public let disulfideBonds: [Contact]
+    public let polarContacts: [Contact]
+    public let minB: Float
+    public let maxB: Float
+    /// First and last residue number of every chain.
+    public let chainRanges: [String: ClosedRange<Int>]
+    public let helixResidueCount: Int
+    public let sheetResidueCount: Int
+    public let totalResidues: Int
 
     public var totalAtoms: Int { atoms.count }
     public var totalBonds: Int { bonds.count }
     public var totalChains: Int { chains.count }
-
-    public let minB: Float
-    public let maxB: Float
-    public let minResSeq: Int
-    public let maxResSeq: Int
-
-    public let disulfideBonds: [DisulfideBond]
-    public let polarContacts: [PolarContact]
-
-    public var helixResidueCount: Int {
-        atoms.filter { $0.isAlphaCarbon && $0.isHelix }.count
-    }
-
-    public var sheetResidueCount: Int {
-        atoms.filter { $0.isAlphaCarbon && $0.isSheet }.count
-    }
-
-    public var totalResidues: Int {
-        atoms.filter { $0.isAlphaCarbon }.count
-    }
 
     public init(
         id: String,
@@ -221,7 +169,8 @@ public struct Molecule: Codable, Identifiable, Equatable, Hashable, Sendable {
         center: [Float],
         maxExtent: Float,
         formula: String,
-        molecularWeight: Float
+        molecularWeight: Float,
+        modelCount: Int = 1
     ) {
         self.id = id
         self.title = title
@@ -232,88 +181,135 @@ public struct Molecule: Codable, Identifiable, Equatable, Hashable, Sendable {
         self.maxExtent = maxExtent
         self.formula = formula
         self.molecularWeight = molecularWeight
+        self.modelCount = modelCount
 
-        self.minB = atoms.map(\.tempFactor).min() ?? 0.0
-        self.maxB = atoms.map(\.tempFactor).max() ?? 100.0
+        var residues = Backbone.residues(of: atoms)
+        segments = Backbone.segments(of: atoms, residues)
+        // A ligand may have an atom of the same name as the chain has. It is not a part of it.
+        let inChain = Set(segments.joined())
+        for r in residues.indices where atoms[residues[r].first].isHetero && !inChain.contains(r) { residues[r].trace = nil }
+        self.residues = residues
 
-        let nonHeteroRes = atoms.filter { !$0.isHetero }.map(\.resSeq)
-        self.minResSeq = nonHeteroRes.min() ?? 1
-        self.maxResSeq = nonHeteroRes.max() ?? 100
+        disulfideBonds = Contacts.disulfides(atoms)
+        polarContacts = Contacts.polar(atoms)
+        minB = atoms.map(\.tempFactor).min() ?? 0
+        maxB = atoms.map(\.tempFactor).max() ?? 100
 
-        // Disulfide bonds
-        var disulfides: [DisulfideBond] = []
-        let cysSg = atoms.filter { $0.resName.caseInsensitiveCompare("CYS") == .orderedSame && $0.name == "SG" }
-        if cysSg.count > 1 {
-            for i in 0..<cysSg.count {
-                for j in (i + 1)..<cysSg.count {
-                    let a1 = cysSg[i]
-                    let a2 = cysSg[j]
-                    let dx = a1.x - a2.x
-                    let dy = a1.y - a2.y
-                    let dz = a1.z - a2.z
-                    let dist = sqrt(dx * dx + dy * dy + dz * dz)
-                    if dist >= 1.8 && dist <= 2.5 {
-                        disulfides.append(DisulfideBond(cys1Seq: a1.resSeq, cys2Seq: a2.resSeq, distance: dist))
-                    }
-                }
-            }
+        let traced = residues.compactMap { $0.trace.map { atoms[$0] } }
+        chainRanges = Dictionary(grouping: traced, by: \.chainId).mapValues { all in
+            all.reduce(all[0].resSeq...all[0].resSeq) { min($0.lowerBound, $1.resSeq)...max($0.upperBound, $1.resSeq) }
         }
-        self.disulfideBonds = disulfides
-
-        // Polar contacts
-        var contacts: [PolarContact] = []
-        let polarAtoms = atoms.filter {
-            !$0.isWater && ($0.element.symbol == "N" || $0.element.symbol == "O" || $0.element.symbol == "S")
-        }
-        let maxContacts = 200
-        outer: for i in 0..<polarAtoms.count {
-            let a1 = polarAtoms[i]
-            for j in (i + 1)..<polarAtoms.count {
-                let a2 = polarAtoms[j]
-                if a1.chainId == a2.chainId && abs(a1.resSeq - a2.resSeq) < 2 {
-                    continue
-                }
-                let dx = a1.x - a2.x
-                let dy = a1.y - a2.y
-                let dz = a1.z - a2.z
-                let distSq = dx * dx + dy * dy + dz * dz
-                if distSq >= (2.4 * 2.4) && distSq <= (3.3 * 3.3) {
-                    contacts.append(
-                        PolarContact(
-                            atom1Name: a1.name,
-                            res1Name: a1.resName,
-                            res1Seq: a1.resSeq,
-                            atom2Name: a2.name,
-                            res2Name: a2.resName,
-                            res2Seq: a2.resSeq,
-                            distance: sqrt(distSq),
-                            x1: a1.x, y1: a1.y, z1: a1.z,
-                            x2: a2.x, y2: a2.y, z2: a2.z
-                        )
-                    )
-                    if contacts.count >= maxContacts {
-                        break outer
-                    }
-                }
-            }
-        }
-        self.polarContacts = contacts
+        helixResidueCount = traced.filter(\.isHelix).count
+        sheetResidueCount = traced.filter(\.isSheet).count
+        totalResidues = traced.count
     }
 
+    /// The number of the residue that an atom belongs to.
+    func residueIndex(of atom: Int) -> Int? {
+        var low = 0, high = residues.count - 1
+        while low <= high {
+            let middle = (low + high) / 2
+            if residues[middle].last < atom { low = middle + 1 } else if residues[middle].first > atom { high = middle - 1 } else { return middle }
+        }
+        return nil
+    }
+
+    /// The atom that stands for a residue: where its label goes.
+    public func atom(chainId: String, resSeq: Int, insCode: String = "") -> Atom? {
+        guard let residue = residues.first(where: {
+            let a = atoms[$0.first]
+            return a.resSeq == resSeq && a.chainId == chainId && a.insCode == insCode
+        }) else { return nil }
+        return atoms[residue.trace ?? residue.first]
+    }
+
+    /// Where the atom is in the file, not in the picture.
+    public func placeInFile(_ atom: Atom) -> SIMD3<Float> { atom.place + SIMD3(center[0], center[1], center[2]) }
+
     public static let empty = Molecule(
-        id: "EMPTY",
-        title: "No Molecule Loaded",
-        atoms: [],
-        bonds: [],
-        chains: [],
-        center: [0.0, 0.0, 0.0],
-        maxExtent: 10.0,
-        formula: "",
-        molecularWeight: 0.0
+        id: "", title: "", atoms: [], bonds: [], chains: [], center: [0, 0, 0], maxExtent: 10, formula: "", molecularWeight: 0
     )
 }
 
-public enum Representation: String, CaseIterable, Codable, Sendable {
+enum Backbone {
+    static func residues(of atoms: [Atom]) -> [Residue] {
+        guard !atoms.isEmpty else { return [] }
+        var found: [Residue] = []
+        var first = 0
+        for i in 1...atoms.count {
+            if i < atoms.count && atoms[i].isSameResidue(as: atoms[first]) { continue }
+            let all = first..<i
+            let trace = all.first { atoms[$0].isAlphaCarbon } ?? all.first { atoms[$0].name == "C4'" || atoms[$0].name == "C4*" }
+            found.append(Residue(first: first, last: i - 1, trace: trace))
+            first = i
+        }
+        return found
+    }
+
+    /// Chains without their gaps: neighbors are as far apart as the bond between them allows.
+    static func segments(of atoms: [Atom], _ residues: [Residue]) -> [[Int]] {
+        var found: [[Int]] = []
+        var current: [Int] = []
+        func finish() {
+            if current.count >= 2 { found.append(current) }
+            current = []
+        }
+        for (i, residue) in residues.enumerated() {
+            guard let trace = residue.trace else {
+                finish()
+                continue
+            }
+            let here = atoms[trace]
+            if let last = current.last, let before = residues[last].trace.map({ atoms[$0] }) {
+                let isNext = before.chainId == here.chainId && before.name == here.name && before.distance(to: here) < (here.isAlphaCarbon ? 4.6 : 8)
+                if !isNext { finish() }
+            }
+            current.append(i)
+        }
+        finish()
+        return found
+    }
+}
+
+enum Contacts {
+    /// Bridges between two cysteines.
+    static func disulfides(_ atoms: [Atom]) -> [Contact] {
+        func isSulfur(_ a: Atom) -> Bool { a.name == "SG" && a.resName == "CYS" }
+        let grid = AtomGrid(atoms, reach: 2.5, include: isSulfur)
+        var found: [Contact] = []
+        for i in atoms.indices where isSulfur(atoms[i]) {
+            grid.near(i) { j, distance in
+                if j > i && distance >= 1.8 { found.append(Contact(atom1Index: i, atom2Index: j, distance: distance)) }
+            }
+        }
+        return found
+    }
+
+    /// Polar atoms that are 2.4 to 3.3 Å apart, without water and without direct neighbors in the chain.
+    static func polar(_ atoms: [Atom]) -> [Contact] {
+        func isPolar(_ a: Atom) -> Bool {
+            switch a.element.atomicNumber {
+            case 7, 8, 16: return !a.isWater
+            default: return false
+            }
+        }
+        let isIncluded = atoms.map(isPolar)
+        let grid = AtomGrid(atoms, reach: 3.3, include: isPolar)
+        var found: [Contact] = []
+        for i in atoms.indices where isIncluded[i] {
+            let a = atoms[i]
+            grid.near(i) { j, distance in
+                let b = atoms[j]
+                if j > i && distance >= 2.4 && (a.chainId != b.chainId || abs(a.resSeq - b.resSeq) >= 2) {
+                    found.append(Contact(atom1Index: i, atom2Index: j, distance: distance))
+                }
+            }
+        }
+        return found
+    }
+}
+
+public enum Representation: String, CaseIterable, Sendable {
     case ribbon = "Ribbon (Cartoon)"
     case ballAndStick = "Ball & Stick"
     case spacefill = "Spacefill (vdW)"
@@ -324,10 +320,10 @@ public enum Representation: String, CaseIterable, Codable, Sendable {
     public var displayName: String { rawValue }
 }
 
-public enum ColorScheme: String, CaseIterable, Codable, Sendable {
+public enum ColorScheme: String, CaseIterable, Sendable {
     case cpk = "Element (CPK)"
     case rainbow = "Rainbow (N→C)"
-    case secondaryStructure = "Secondary Struct"
+    case secondaryStructure = "Secondary Structure"
     case hydrophobicity = "Hydrophobicity"
     case chain = "By Chain"
     case bFactor = "B-Factor Heat"
@@ -336,7 +332,7 @@ public enum ColorScheme: String, CaseIterable, Codable, Sendable {
     public var displayName: String { rawValue }
 }
 
-public enum LabelMode: String, CaseIterable, Codable, Sendable {
+public enum LabelMode: String, CaseIterable, Sendable {
     case none = "No Labels"
     case keySites = "Key Sites (S-S)"
     case every5 = "Every 5th Residue"
@@ -346,7 +342,7 @@ public enum LabelMode: String, CaseIterable, Codable, Sendable {
     public var displayName: String { rawValue }
 }
 
-public enum BackgroundTheme: String, CaseIterable, Codable, Sendable {
+public enum BackgroundTheme: String, CaseIterable, Sendable {
     case darkSlate = "Dark Slate"
     case deepBlack = "Deep Black"
     case navy = "Navy Blueprint"
@@ -354,23 +350,14 @@ public enum BackgroundTheme: String, CaseIterable, Codable, Sendable {
 
     public var displayName: String { rawValue }
 
-    public var rgb: (Float, Float, Float) {
+    public var colorHex: Int {
         switch self {
-        case .darkSlate: return (0.043, 0.059, 0.098)
-        case .deepBlack: return (0.0, 0.0, 0.0)
-        case .navy: return (0.039, 0.098, 0.184)
-        case .publicationLight: return (0.965, 0.973, 0.980)
+        case .darkSlate: return 0x0B0F19
+        case .deepBlack: return 0x000000
+        case .navy: return 0x0A192F
+        case .publicationLight: return 0xF6F8FA
         }
     }
 
-    public var isDark: Bool {
-        self != .publicationLight
-    }
-
-    #if canImport(SwiftUI)
-    public var swiftUIColor: Color {
-        let (r, g, b) = rgb
-        return Color(red: Double(r), green: Double(g), blue: Double(b))
-    }
-    #endif
+    public var isDark: Bool { self != .publicationLight }
 }
